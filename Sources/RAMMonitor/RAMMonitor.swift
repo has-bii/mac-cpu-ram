@@ -18,6 +18,8 @@ struct RAMMonitor {
     let render: (String) -> Void
     private var baseline: CPUTicks?
     private var previous: String?
+    private(set) var cpuText = "—"
+    private(set) var ramText = "—"
 
     init(sampleCPU: @escaping () -> CPUTicks?, sampleRAM: @escaping () -> Double?, render: @escaping (String) -> Void) {
         self.sampleCPU = sampleCPU
@@ -34,7 +36,9 @@ struct RAMMonitor {
         let current = sampleCPU()
         let cpu = baseline.flatMap { current?.usage(since: $0) }
         baseline = current
-        let text = "CPU \(Self.percentage(cpu)) · RAM \(Self.percentage(sampleRAM()))"
+        cpuText = Self.percentage(cpu)
+        ramText = Self.percentage(sampleRAM())
+        let text = "CPU \(cpuText) · RAM \(ramText)"
         guard text != previous else { return }
         previous = text
         render(text)

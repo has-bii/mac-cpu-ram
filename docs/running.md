@@ -1,10 +1,12 @@
 # Run Usage Monitor locally
 
-On a Mac with Swift 6 (Xcode or Apple Command Line Tools), run `make app` from the repository root. Double-click `.build/Usage Monitor.app` in Finder or run `open '.build/Usage Monitor.app'`. The app has no Dock icon. Click the CPU and RAM readout in the menu bar and choose **Quit** to stop it.
+On a Mac with Swift 6 (Xcode or Apple Command Line Tools), run `make app` from the repository root. Double-click `.build/Usage Monitor.app` in Finder or run `open '.build/Usage Monitor.app'`. The app has no Dock icon. Left-click the CPU and RAM readout to open the Usage Popover. Right-click it and choose **Quit** to stop the app.
 
 Run `make test` for the scripted monitor tests and `make typecheck` to check the app and tests without running them.
 
 For a manual check, launch the app and confirm there is one `CPU — · RAM …` item and no Dock icon. CPU should show a percentage after about five seconds and respond to CPU load on subsequent roughly five-second updates (unchanged percentages need not visibly redraw). Sleep the Mac for longer than one interval, then wake it and check that CPU shows a dash until a fresh interval completes, without a burst of catch-up updates.
+
+Check the Usage Popover: left-click the readout and confirm the popover is anchored to it with **CPU** selected. Switch to **RAM** without closing it and compare the overall percentage on each tab with its readout. With **RAM** selected, left-click the readout again to close it, then reopen and confirm **CPU** is selected. Click outside the popover to dismiss it, including once in another app. Right-click the readout with the popover both open and closed and confirm the menu contains only **Quit**.
 
 In Activity Monitor, compare CPU with the system-wide **User + System** percentages in the CPU tab and RAM with **Memory Used ÷ Physical Memory** in the Memory tab. Look for broadly similar readings and trends, not exact parity: the sampling windows and memory accounting can differ. Choose **Quit** from the menu bar item and confirm it disappears and the process exits.
 
