@@ -27,6 +27,44 @@ struct RAMMonitorTests {
             "CPU 0% · RAM —", "CPU — · RAM 51%", "CPU 25% · RAM 51%", "CPU 100% · RAM 51%",
         ]
         precondition(updates == expected, "Expected \(expected), got \(updates)")
+        testLogicalCPUUsage()
         print("RAMMonitor tests passed")
+    }
+
+    static func testLogicalCPUUsage() {
+        func ticks(_ busy: UInt32, _ idle: UInt32) -> CPUTicks {
+            CPUTicks(user: busy, system: 0, nice: 0, idle: idle)
+        }
+        let initial = [ticks(0, 0), ticks(0, 0)]
+        let second = [ticks(1, 3), ticks(4, 0)]
+        var samples: [[CPUTicks]?] = [
+                    initial, second, second, [ticks(2, 6)], [ticks(2, 10)], nil, initial, second,
+                    initial, second, initial, second,
+                ]
+        var monitor = RAMMonitor(sampleCPU: { nil }, sampleRAM: { nil }, sampleLogicalCPUs: { samples.removeFirst() }) { _ in }
+        monitor.refresh()
+        precondition(samples.count == 12, "Closed popover must not sample logical CPUs")
+        monitor.refreshLogicalCPUs(reset: true)
+        precondition(monitor.logicalCPUUsage == nil)
+        monitor.refreshLogicalCPUs()
+        precondition(monitor.logicalCPUUsage == [25, 100])
+        monitor.refreshLogicalCPUs()
+        precondition(monitor.logicalCPUUsage == nil, "Unchanged ticks are not a valid interval")
+        monitor.refreshLogicalCPUs()
+        precondition(monitor.logicalCPUUsage == nil, "Changed layouts must not be compared")
+        monitor.refreshLogicalCPUs()
+        precondition(monitor.logicalCPUUsage == [0])
+        monitor.refreshLogicalCPUs()
+        precondition(monitor.logicalCPUUsage == nil)
+        monitor.refreshLogicalCPUs()
+        precondition(monitor.logicalCPUUsage == nil, "A failed sample breaks the interval")
+        monitor.refreshLogicalCPUs()
+        precondition(monitor.logicalCPUUsage == [25, 100])
+        for event in ["Reopening", "Waking"] {
+            monitor.refreshLogicalCPUs(reset: true)
+            precondition(monitor.logicalCPUUsage == nil, "\(event) must discard the previous baseline")
+            monitor.refreshLogicalCPUs()
+            precondition(monitor.logicalCPUUsage == [25, 100])
+        }
     }
 }

@@ -16,15 +16,34 @@ struct RAMMonitor {
     let sampleCPU: () -> CPUTicks?
     let sampleRAM: () -> Double?
     let render: (String) -> Void
+    private let sampleLogicalCPUs: () -> [CPUTicks]?
+    private var logicalBaseline: [CPUTicks]?
+    private(set) var logicalCPUUsage: [Double]?
     private var baseline: CPUTicks?
     private var previous: String?
     private(set) var cpuText = "—"
     private(set) var ramText = "—"
 
-    init(sampleCPU: @escaping () -> CPUTicks?, sampleRAM: @escaping () -> Double?, render: @escaping (String) -> Void) {
+    init(
+        sampleCPU: @escaping () -> CPUTicks?,
+        sampleRAM: @escaping () -> Double?,
+        sampleLogicalCPUs: @escaping () -> [CPUTicks]? = { nil },
+        render: @escaping (String) -> Void
+    ) {
         self.sampleCPU = sampleCPU
         self.sampleRAM = sampleRAM
+        self.sampleLogicalCPUs = sampleLogicalCPUs
         self.render = render
+    }
+
+    mutating func refreshLogicalCPUs(reset: Bool = false) {
+        let previous = reset ? nil : logicalBaseline
+        let current = sampleLogicalCPUs()
+        logicalBaseline = current
+        logicalCPUUsage = nil
+        guard let previous, let current, !current.isEmpty, previous.count == current.count else { return }
+        let usage = zip(current, previous).compactMap { $0.usage(since: $1) }
+        if usage.count == current.count { logicalCPUUsage = usage }
     }
 
     mutating func refreshAfterWake() {
