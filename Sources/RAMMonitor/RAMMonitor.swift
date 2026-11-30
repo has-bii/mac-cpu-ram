@@ -53,6 +53,48 @@ struct AppFootprint: Sendable {
     let bytes: UInt64
 }
 
+struct ProcessCPUTime: Sendable {
+    let pid: Int32
+    let path: String
+    let startAbstime: UInt64
+    let cpuTicks: UInt64
+}
+
+struct AppCPUUsage {
+    let name: String
+    let percentage: Double
+}
+
+struct AppCPUSampler {
+    private var baseline: (uptime: UInt64, processes: [Int32: ProcessCPUTime])?
+
+    mutating func reset() { baseline = nil }
+
+    // nil means no valid interval; an empty ranking means no apps used measurable CPU.
+    mutating func sample(_ processes: [ProcessCPUTime]?, at uptime: UInt64, apps: [RunningApp]) -> [AppCPUUsage]? {
+        let previous = baseline
+        baseline = processes.map { (uptime, Dictionary($0.map { ($0.pid, $0) }, uniquingKeysWith: { _, last in last })) }
+        guard let baseline, let previous, uptime > previous.uptime else { return nil }
+        let elapsed = Double(uptime - previous.uptime)
+        var totals: [String: (name: String, time: UInt64)] = [:]
+        var hasComparableProcess = false
+        for process in baseline.processes.values {
+            guard let old = previous.processes[process.pid], old.startAbstime == process.startAbstime,
+                  process.cpuTicks >= old.cpuTicks else { continue }
+            hasComparableProcess = true
+            guard process.cpuTicks > old.cpuTicks,
+                  let owner = RunningApp.owner(pid: process.pid, executable: process.path, among: apps) else { continue }
+            totals[owner.path] = (owner.name, (totals[owner.path]?.time ?? 0) + (process.cpuTicks - old.cpuTicks))
+        }
+        guard hasComparableProcess else { return nil }
+        return totals.sorted { lhs, rhs in
+            if lhs.value.time != rhs.value.time { return lhs.value.time > rhs.value.time }
+            if lhs.value.name != rhs.value.name { return lhs.value.name < rhs.value.name }
+            return lhs.key < rhs.key
+        }.prefix(5).map { AppCPUUsage(name: $0.value.name, percentage: 100 * Double($0.value.time) / elapsed) }
+    }
+}
+
 struct RAMMonitor {
     let sampleCPU: () -> CPUTicks?
     let sampleRAM: () -> RAMBreakdown?

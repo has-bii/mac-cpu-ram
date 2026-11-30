@@ -32,6 +32,7 @@ struct RAMMonitorTests {
         precondition(updates == expected, "Expected \(expected), got \(updates)")
         testLogicalCPUUsage()
         testRAMDetails()
+        testAppCPUUsage()
         print("RAMMonitor tests passed")
     }
 
@@ -65,6 +66,34 @@ struct RAMMonitorTests {
         precondition(knownRanking.map(\.name) == ["Nested App", "Relocated App"])
         precondition(knownRanking.map(\.bytes) == [20, 10])
         precondition(monitor.ramText == "70%", "Process attribution must not affect system totals")
+    }
+
+    static func testAppCPUUsage() {
+        let apps = (1...6).map { RunningApp(pid: Int32($0), name: "App \($0)", path: "/Apps/\($0).app", isRegular: true) }
+        let helperPath = "/Apps/1.app/Helpers/Worker.app"
+        let helper = RunningApp(pid: 10, name: "Worker", path: helperPath, executable: helperPath + "/worker")
+        func sample(_ step: UInt64, reused: Bool = false) -> [ProcessCPUTime] {
+            apps.map { ProcessCPUTime(pid: $0.pid, path: $0.path + "/binary", startAbstime: 1, cpuTicks: UInt64($0.pid) * step * 100) } + [
+                ProcessCPUTime(pid: 10, path: helperPath + "/worker", startAbstime: 1, cpuTicks: step * 1_400),
+                ProcessCPUTime(pid: 11, path: "/Apps/2.app/worker", startAbstime: reused ? 2 : 1, cpuTicks: reused ? 9_000 : 10),
+                ProcessCPUTime(pid: 12, path: "/usr/libexec/daemon", startAbstime: 1, cpuTicks: step * 8_000),
+            ]
+        }
+        var sampler = AppCPUSampler()
+        let owners = apps + [helper]
+        precondition(sampler.sample(sample(0), at: 1_000, apps: owners) == nil)
+        let ranking = sampler.sample(sample(1, reused: true), at: 2_000, apps: owners)
+        precondition(ranking?.map(\.name) == ["App 1", "App 6", "App 5", "App 4", "App 3"])
+        precondition(ranking?.map(\.percentage) == [150, 60, 50, 40, 30])
+        precondition(sampler.sample(sample(1), at: 2_000, apps: owners) == nil)
+        precondition(sampler.sample(sample(1), at: 3_000, apps: owners)?.isEmpty == true)
+        precondition(sampler.sample(nil, at: 4_000, apps: owners) == nil)
+        precondition(sampler.sample(sample(2), at: 5_000, apps: owners) == nil)
+        precondition(sampler.sample([], at: 6_000, apps: owners) == nil)
+        precondition(sampler.sample(sample(1), at: 7_000, apps: owners) == nil)
+        sampler.reset()
+        precondition(sampler.sample(sample(2), at: 8_000, apps: owners) == nil, "Reset must discard the previous interval")
+        precondition(sampler.sample(sample(3), at: 9_000, apps: owners)?.first?.percentage == 150)
     }
 
     static func testLogicalCPUUsage() {

@@ -31,17 +31,18 @@ func sampleRAM() -> RAMBreakdown? {
     )
 }
 
-func sampleFootprints() -> [ProcessFootprint] {
+func sampleProcesses() -> (footprints: [ProcessFootprint], cpuTimes: [ProcessCPUTime])? {
     let estimated = proc_listallpids(nil, 0)
-    guard estimated > 0 else { return [] }
+    guard estimated > 0 else { return nil }
     var pids = [pid_t](repeating: 0, count: Int(estimated) * 2)
     let capacity = Int32(pids.count * MemoryLayout<pid_t>.stride)
     let count = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, capacity) }
-    guard count > 0 else { return [] }
+    guard count > 0 else { return nil }
     var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-    var result: [ProcessFootprint] = []
+    var footprints: [ProcessFootprint] = []
+    var cpuTimes: [ProcessCPUTime] = []
     for pid in pids.prefix(Int(count)) where pid > 0 {
-        if Task.isCancelled { return [] }
+        if Task.isCancelled { return nil }
         let capacity = UInt32(path.count)
         let length = path.withUnsafeMutableBytes { proc_pidpath(pid, $0.baseAddress, capacity) }
         guard length > 0 else { continue }
@@ -51,9 +52,13 @@ func sampleFootprints() -> [ProcessFootprint] {
             proc_pid_rusage(pid, RUSAGE_INFO_V2, $0.baseAddress?.assumingMemoryBound(to: rusage_info_t?.self))
         }
         guard status == 0 else { continue }
-        result.append(ProcessFootprint(pid: pid, path: executable, bytes: usage.ri_phys_footprint))
+        footprints.append(ProcessFootprint(pid: pid, path: executable, bytes: usage.ri_phys_footprint))
+        if usage.ri_proc_start_abstime != 0 {
+            cpuTimes.append(ProcessCPUTime(pid: pid, path: executable, startAbstime: usage.ri_proc_start_abstime,
+                                           cpuTicks: usage.ri_user_time + usage.ri_system_time))
+        }
     }
-    return result
+    return (footprints, cpuTimes)
 }
 
 func sampleCPU() -> CPUTicks? {
@@ -120,7 +125,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let ramDetails = NSStackView()
     private let ramApps = NSStackView()
     private var ramBreakdownValues: [(label: NSTextField, bytes: KeyPath<RAMBreakdown, UInt64>)] = []
-    private var ramTask: Task<Void, Never>?
+    private let cpuApps = NSStackView()
+    private var cpuSampler = AppCPUSampler()
+    private var processTask: Task<Void, Never>?
     private var logicalValues: [(bar: NSProgressIndicator, label: NSTextField)] = []
     private lazy var monitor = RAMMonitor(sampleCPU: sampleCPU, sampleRAM: sampleRAM, sampleLogicalCPUs: sampleLogicalCPUs) { [weak self] text in
         self?.item.button?.title = text
@@ -147,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func configurePopover() {
-        let size = NSSize(width: 300, height: 320)
+        let size = NSSize(width: 300, height: 438)
         tabs.frame = NSRect(origin: .zero, size: size)
         for (name, value) in [("CPU", cpuValue), ("RAM", ramValue)] {
             let tab = NSTabViewItem(identifier: name)
@@ -198,6 +205,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
+        let appsHeading = NSTextField(labelWithString: "Top Apps · CPU Usage")
+        appsHeading.font = heading.font
+        let explanation = NSTextField(labelWithString: "100% = one fully busy logical CPU")
+        explanation.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        explanation.textColor = .secondaryLabelColor
+        cpuApps.orientation = .vertical
+        cpuApps.alignment = .leading
+        cpuApps.spacing = 2
+        let appsSection = NSStackView(views: [appsHeading, explanation, cpuApps])
+        appsSection.orientation = .vertical
+        appsSection.alignment = .leading
+        appsSection.spacing = 4
+        appsSection.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(appsSection)
         let clip = logicalScroll.contentView
         NSLayoutConstraint.activate([
             heading.topAnchor.constraint(equalTo: summary.bottomAnchor, constant: 14),
@@ -205,7 +226,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             logicalScroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
             logicalScroll.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             logicalScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            logicalScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            logicalScroll.bottomAnchor.constraint(equalTo: appsSection.topAnchor, constant: -12),
+            appsSection.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            appsSection.trailingAnchor.constraint(equalTo: logicalScroll.trailingAnchor),
+            appsSection.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            cpuApps.widthAnchor.constraint(equalTo: appsSection.widthAnchor),
+            cpuApps.heightAnchor.constraint(equalToConstant: 90),
             document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
             document.widthAnchor.constraint(equalTo: clip.widthAnchor),
             logicalRows.leadingAnchor.constraint(equalTo: document.leadingAnchor),
@@ -267,7 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let categories: [(String, KeyPath<RAMBreakdown, UInt64>)] = [
             ("App", \.app), ("Wired", \.wired), ("Compressed", \.compressed),
         ]
-        ramBreakdownValues = categories.map { (addRAMRow($0.0, "—", to: ramDetails), $0.1) }
+        ramBreakdownValues = categories.map { (addUsageRow($0.0, "—", to: ramDetails), $0.1) }
         if let lastRow = ramDetails.arrangedSubviews.last { ramDetails.setCustomSpacing(8, after: lastRow) }
         addRAMHeading("Top Apps · Memory Footprint")
         ramApps.orientation = .vertical
@@ -284,7 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @discardableResult
-    private func addRAMRow(_ name: String, _ value: String, to stack: NSStackView) -> NSTextField {
+    private func addUsageRow(_ name: String, _ value: String, to stack: NSStackView) -> NSTextField {
         let label = NSTextField(labelWithString: name)
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -300,31 +326,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return amount
     }
 
-    private func refreshRAMDetails(reset: Bool = false) {
+    private func refreshProcessDetails(reset: Bool = false) {
 
         if reset || ramApps.arrangedSubviews.isEmpty {
             ramApps.arrangedSubviews.forEach { $0.removeFromSuperview() }
             ramApps.addArrangedSubview(NSTextField(labelWithString: "Sampling…"))
+            renderCPUApps(nil)
         }
-        guard ramTask == nil else { return }
+        guard processTask == nil else { return }
         let apps = NSWorkspace.shared.runningApplications.compactMap { app -> RunningApp? in
             guard let url = app.bundleURL, url.pathExtension.lowercased() == "app", let name = app.localizedName else { return nil }
             return RunningApp(pid: app.processIdentifier, name: name, path: url.path,
                               executable: app.executableURL?.path, isRegular: app.activationPolicy == .regular)
         }
-        ramTask = Task.detached(priority: .utility) { [weak self] in
-            let ranking = RAMMonitor.topApps(processes: sampleFootprints(), apps: apps)
+        processTask = Task.detached(priority: .utility) { [weak self] in
+            // proc_pid_rusage CPU counters and Mach uptime use the same tick units.
+            let uptime = mach_absolute_time()
+            let processes = sampleProcesses()
+            let ranking = RAMMonitor.topApps(processes: processes?.footprints ?? [], apps: apps)
+            let cpuTimes = processes?.cpuTimes
             await MainActor.run { [weak self] in
                 guard !Task.isCancelled, let self else { return }
-                ramTask = nil
+                processTask = nil
+                renderCPUApps(cpuSampler.sample(cpuTimes, at: uptime, apps: apps))
                 ramApps.arrangedSubviews.forEach { $0.removeFromSuperview() }
                 if ranking.isEmpty {
                     ramApps.addArrangedSubview(NSTextField(labelWithString: "No app footprints available"))
                 }
                 for app in ranking {
-                    addRAMRow(app.name, Self.formatBytes(app.bytes), to: ramApps)
+                    addUsageRow(app.name, Self.formatBytes(app.bytes), to: ramApps)
                 }
             }
+        }
+    }
+
+    private func renderCPUApps(_ ranking: [AppCPUUsage]?) {
+        cpuApps.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if let ranking, !ranking.isEmpty {
+            for app in ranking {
+                addUsageRow(app.name, "\(Int(app.percentage.rounded()))%", to: cpuApps)
+            }
+        } else {
+            let label = NSTextField(labelWithString: ranking == nil ? "Sampling…" : "No active apps")
+            label.textColor = .secondaryLabelColor
+            cpuApps.addArrangedSubview(label)
         }
     }
 
@@ -332,9 +377,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
     }
 
-    private func stopRAMSampling() {
-        ramTask?.cancel()
-        ramTask = nil
+    private func stopProcessSampling() {
+        processTask?.cancel()
+        processTask = nil
+        cpuSampler.reset()
     }
 
     private func restartDetailsTimer() {
@@ -342,8 +388,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         monitor.refreshLogicalCPUs(reset: true)
         updateLogicalCPUDetails()
         logicalScroll.documentView?.scroll(.zero)
-        stopRAMSampling()
-        refreshRAMDetails(reset: true)
+        stopProcessSampling()
+        refreshProcessDetails(reset: true)
         let timer = Timer(timeInterval: 5, target: self, selector: #selector(refreshDetails(_:)), userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
         detailsTimer = timer
@@ -353,7 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard popover.isShown else { return }
         monitor.refreshLogicalCPUs()
         updateLogicalCPUDetails()
-        refreshRAMDetails()
+        refreshProcessDetails()
     }
 
     @objc private func readoutClicked(_ button: NSStatusBarButton) {
@@ -403,7 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverWillClose(_ notification: Notification) {
         detailsTimer?.invalidate()
         detailsTimer = nil
-        stopRAMSampling()
+        stopProcessSampling()
         clickMonitors.forEach(NSEvent.removeMonitor)
         clickMonitors.removeAll()
     }
@@ -439,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // Disarm the timer before sleep so an overdue tick cannot beat the wake notification.
         timer?.invalidate()
         detailsTimer?.invalidate()
-        stopRAMSampling()
+        stopProcessSampling()
     }
 
     @objc private func didWake(_ notification: Notification) {
