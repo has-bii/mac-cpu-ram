@@ -8,6 +8,8 @@ For a manual check, launch the app and confirm there is one `CPU — · RAM …`
 
 Check the Usage Popover: left-click the readout and confirm the popover is anchored to it with **CPU** selected. Switch to **RAM** without closing it and compare the overall percentage on each tab with its readout. With **RAM** selected, left-click the readout again to close it, then reopen and confirm **CPU** is selected. Click outside the popover to dismiss it, including once in another app. Right-click the readout with the popover both open and closed and confirm the menu contains only **Quit**.
 
+On the **RAM** tab, confirm **RAM Breakdown** shows App, Wired, and Compressed as soon as a system sample is available. Check that **Top Apps · Memory Footprint** shows up to five apps, largest first, in readable units. The ranking is separate from the system totals: it combines identifiable apps and their attributable helpers, and does not include every process. Leave the popover open for at least two five-second intervals and check that the values respond to changes in memory use.
+
 In Activity Monitor, compare CPU with the system-wide **User + System** percentages in the CPU tab and RAM with **Memory Used ÷ Physical Memory** in the Memory tab. Look for broadly similar readings and trends, not exact parity: the sampling windows and memory accounting can differ. Choose **Quit** from the menu bar item and confirm it disappears and the process exits.
 
 ## Idle overhead baseline (#4)

@@ -12,13 +12,55 @@ struct CPUTicks {
     }
 }
 
+struct RAMBreakdown {
+    let app: UInt64
+    let wired: UInt64
+    let compressed: UInt64
+    let installed: UInt64
+
+    var percentage: Double? {
+        guard installed > 0 else { return nil }
+        return min(100 * Double(app + wired + compressed) / Double(installed), 100)
+    }
+}
+
+struct RunningApp: Sendable {
+    let pid: Int32
+    let name: String
+    let path: String
+    var executable: String? = nil
+    var isRegular = false
+
+    static func owner(pid: Int32, executable: String, among apps: [RunningApp]) -> RunningApp? {
+        let direct = apps.first { $0.pid == pid && $0.executable == executable }
+        if let direct, direct.isRegular { return direct }
+        let enclosing = apps.filter { executable.hasPrefix($0.path + "/") }
+        // A nested foreground app owns its own helpers; background bundles typically belong to the enclosing app.
+        return enclosing.filter(\.isRegular).max { $0.path.count < $1.path.count }
+            ?? enclosing.min { $0.path.count < $1.path.count }
+            ?? direct
+    }
+}
+
+struct ProcessFootprint {
+    let pid: Int32
+    let path: String
+    let bytes: UInt64
+}
+
+struct AppFootprint: Sendable {
+    let name: String
+    let bytes: UInt64
+}
+
 struct RAMMonitor {
     let sampleCPU: () -> CPUTicks?
-    let sampleRAM: () -> Double?
+    let sampleRAM: () -> RAMBreakdown?
     let render: (String) -> Void
     private let sampleLogicalCPUs: () -> [CPUTicks]?
     private var logicalBaseline: [CPUTicks]?
     private(set) var logicalCPUUsage: [Double]?
+    private(set) var ramBreakdown: RAMBreakdown?
     private var baseline: CPUTicks?
     private var previous: String?
     private(set) var cpuText = "—"
@@ -26,7 +68,7 @@ struct RAMMonitor {
 
     init(
         sampleCPU: @escaping () -> CPUTicks?,
-        sampleRAM: @escaping () -> Double?,
+        sampleRAM: @escaping () -> RAMBreakdown?,
         sampleLogicalCPUs: @escaping () -> [CPUTicks]? = { nil },
         render: @escaping (String) -> Void
     ) {
@@ -46,6 +88,21 @@ struct RAMMonitor {
         if usage.count == current.count { logicalCPUUsage = usage }
     }
 
+
+    static func topApps(processes: [ProcessFootprint], apps: [RunningApp]) -> [AppFootprint] {
+        var totals: [String: AppFootprint] = [:]
+        for process in processes where process.bytes > 0 {
+            guard let owner = RunningApp.owner(pid: process.pid, executable: process.path, among: apps) else { continue }
+            totals[owner.path] = AppFootprint(name: owner.name, bytes: (totals[owner.path]?.bytes ?? 0) + process.bytes)
+        }
+        let sorted = totals.sorted { lhs, rhs in
+            if lhs.value.bytes != rhs.value.bytes { return lhs.value.bytes > rhs.value.bytes }
+            if lhs.value.name != rhs.value.name { return lhs.value.name < rhs.value.name }
+            return lhs.key < rhs.key
+        }
+        return sorted.prefix(5).map(\.value)
+    }
+
     mutating func refreshAfterWake() {
         baseline = nil
         refresh()
@@ -56,7 +113,8 @@ struct RAMMonitor {
         let cpu = baseline.flatMap { current?.usage(since: $0) }
         baseline = current
         cpuText = Self.percentage(cpu)
-        ramText = Self.percentage(sampleRAM())
+        ramBreakdown = sampleRAM()
+        ramText = Self.percentage(ramBreakdown?.percentage)
         let text = "CPU \(cpuText) · RAM \(ramText)"
         guard text != previous else { return }
         previous = text
