@@ -12,3 +12,21 @@ The share of total logical CPU time spent busy over the latest sampling interval
 
 **RAM Usage**:
 App, wired, and compressed memory as a whole percentage of installed physical memory. Reclaimable file caches and swap are excluded; RAM Usage is not Memory Pressure.
+
+**Usage Popover**:
+The panel anchored to the Usage Readout that presents detailed CPU and RAM usage in separate tabs.
+
+**RAM Breakdown**:
+The division of system-wide RAM Usage into app, wired, and compressed memory.
+
+**Top Apps**:
+A ranking of identifiable apps by CPU or RAM usage, with attributable helper processes counted toward their owning app. Unattributed processes are excluded from the ranking, not from system-wide usage.
+
+**Logical CPU Usage**:
+The share of one logical CPU's time spent busy over the latest sampling interval, shown as a percentage.
+
+**App CPU Usage**:
+The CPU time used by an app and its attributable helpers over the latest sampling interval, expressed relative to one logical CPU. 100% means the equivalent of one fully busy logical CPU and can be exceeded.
+
+**App RAM Usage**:
+The combined memory footprint of an app and its attributable helpers. It estimates the app's memory cost and is not a slice of system-wide RAM Usage.
