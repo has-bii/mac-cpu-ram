@@ -20,6 +20,19 @@ Sleep the Mac for several intervals and wake it. If the popover remains open, ch
 
 In Activity Monitor, compare CPU with the system-wide **User + System** percentages in the CPU tab and RAM with **Memory Used ÷ Physical Memory** in the Memory tab. Look for broadly similar readings and trends, not exact parity: the sampling windows and memory accounting can differ. Choose **Quit** from the menu bar item and confirm it disappears and the process exits.
 
+## One-second cadence: process CPU comparison (#13)
+
+Measured 2026-12-01 on an Apple M4 Mac mini (`Mac16,10`), macOS 27.2.1 (`26B131`). Both builds used `make app` (`swiftc -O`): five-second `f7cdeef` and one-second `d1f5a1e`. The same desktop apps were left running, with no synthetic load, no interaction during the windows, and only one Usage Monitor process at a time. Both open-popover runs used the CPU tab; both rankings continue to update on that tab.
+
+| Usage Popover | Five-second mean (range) | One-second mean (range) |             Mean change |
+| ------------- | -----------------------: | ----------------------: | ----------------------: |
+| Closed        |         0.48% (0.0–2.1%) |        0.45% (0.1–0.9%) | −0.03 percentage points |
+| Open, CPU tab |         1.07% (0.9–1.2%) |        4.53% (4.2–4.9%) | +3.46 percentage points |
+
+For each case, let the app settle, then run `top -l 13 -s 5 -c d -pid <PID> -stats pid,command,cpu`. Discard the first row for the process; the next 12 rows cover about 60 seconds. The table reports the arithmetic mean and range of `top`’s per-process `%CPU` samples, not the system CPU Usage shown by the app. These are single windows; desktop activity and interval rounding add noise. In particular, the closed result does not establish a CPU saving. These measurements do not measure battery life.
+
+A separate awake check used changing CPU and memory load in an identifiable app. RAM was present on launch while CPU waited for a fresh interval. After opening, RAM Top Apps was visible within about 0.4 seconds and CPU Top Apps was initially **Sampling…** and produced a result after about 1.2–1.3 seconds. The readout, both breakdowns, and both rankings updated about once a second when values changed. Switching tabs showed the latest rankings; reopening restarted CPU Top Apps sampling without clearing the current CPU Breakdown. The scripted wake/reset checks passed; a physical sleep/wake check is still pending.
+
 ## Historical idle overhead baseline (#4)
 
 This closed-popover baseline predates the one-second cadence. It is not a matched before/after comparison for #13.
