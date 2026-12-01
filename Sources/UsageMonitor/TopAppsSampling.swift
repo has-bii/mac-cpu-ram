@@ -38,7 +38,7 @@ final class TopAppsSampling {
             }
             var sampler = sampler
             let cpu = sampler.sample(sample.processes?.cpuTimes, at: sample.uptime, apps: apps)
-            let ram = RAMMonitor.topApps(processes: sample.processes?.footprints ?? [], apps: apps)
+            let ram = rankTopAppsByRAM(processes: sample.processes?.footprints ?? [], apps: apps)
             await self?.finish((sampler, (cpu, ram)), generation: generation)
         }
         pending = task

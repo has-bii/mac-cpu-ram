@@ -1,7 +1,7 @@
 APP := .build/Usage Monitor.app
-MONITOR := Sources/RAMMonitor/*.swift
-APP_SOURCES := $(MONITOR) Sources/MenuBar/main.swift
-TEST_SOURCES := $(MONITOR) Tests/RAMMonitorTests/*.swift
+MONITOR := Sources/UsageMonitor/*.swift
+APP_SOURCES := $(MONITOR) Sources/MenuBar/*.swift
+TEST_SOURCES := $(MONITOR) Tests/UsageMonitorTests/*.swift
 
 .PHONY: app test typecheck
 app:
