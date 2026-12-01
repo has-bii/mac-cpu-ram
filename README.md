@@ -2,6 +2,17 @@
 
 Usage Monitor is a native macOS menu bar app that shows system-wide CPU and RAM usage side by side. Click the readout for a breakdown and to see which apps are using the most resources. It runs without a Dock icon.
 
+![Usage Monitor menu bar readout showing CPU at 8% and RAM at 65%](docs/screenshots/menu-bar.png)
+
+## Design previews
+
+The CPU popover in light and dark mode, exported from [Figcraft](design.figcraft).
+
+<p>
+  <img src="docs/screenshots/cpu-light.png" width="300" alt="CPU popover design in light mode showing overall usage, top apps, and a CPU breakdown">
+  <img src="docs/screenshots/cpu-dark.png" width="300" alt="CPU popover design in dark mode showing overall usage, top apps, and a CPU breakdown">
+</p>
+
 ## Build and run
 
 You’ll need macOS, `make`, and Apple Swift 6 with a macOS SDK, available through Xcode or the Xcode Command Line Tools.
