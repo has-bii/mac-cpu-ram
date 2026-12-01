@@ -6,11 +6,20 @@ Usage Monitor is a native macOS menu bar app that shows system-wide CPU and RAM 
 
 ## Design previews
 
-The CPU popover in light and dark mode, exported from [Figcraft](design.figcraft).
+The CPU and RAM tab designs in light and dark mode, exported from [FigCraft](design.figcraft).
+
+### CPU tab
 
 <p>
-  <img src="docs/screenshots/cpu-light.png" width="300" alt="CPU popover design in light mode showing overall usage, top apps, and a CPU breakdown">
-  <img src="docs/screenshots/cpu-dark.png" width="300" alt="CPU popover design in dark mode showing overall usage, top apps, and a CPU breakdown">
+  <img src="docs/screenshots/cpu-light.png" width="300" alt="CPU tab design in light mode showing a radial usage gauge, top apps, and a CPU breakdown">
+  <img src="docs/screenshots/cpu-dark.png" width="300" alt="CPU tab design in dark mode showing a radial usage gauge, top apps, and a CPU breakdown">
+</p>
+
+### RAM tab
+
+<p>
+  <img src="docs/screenshots/ram-light.png" width="300" alt="RAM tab design in light mode showing a capacity gauge, top apps by memory footprint, and a RAM breakdown">
+  <img src="docs/screenshots/ram-dark.png" width="300" alt="RAM tab design in dark mode showing a capacity gauge, top apps by memory footprint, and a RAM breakdown">
 </p>
 
 ## Build and run
