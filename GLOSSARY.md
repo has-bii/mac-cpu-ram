@@ -10,8 +10,11 @@ The single compact menu bar item that shows the system-wide CPU Usage and RAM Us
 **CPU Usage**:
 The share of total logical CPU time spent busy over the latest sampling interval, expressed as a whole percentage. 100% means all logical CPUs were busy for the full interval.
 
+**RAM Capacity**:
+The total amount of physical memory installed in the Mac.
+
 **RAM Usage**:
-App, wired, and compressed memory as a whole percentage of installed physical memory. Reclaimable file caches and swap are excluded; RAM Usage is not Memory Pressure.
+App, wired, and compressed memory as a whole percentage of **RAM Capacity**. Reclaimable file caches and swap are excluded; RAM Usage is not Memory Pressure.
 
 **Usage Popover**:
 The panel anchored to the Usage Readout that presents detailed CPU and RAM usage in separate tabs.
