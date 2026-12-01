@@ -31,7 +31,7 @@ struct UsageMonitorTests {
             "CPU 0% · RAM —", "CPU — · RAM 51%", "CPU 25% · RAM 51%", "CPU 100% · RAM 51%",
         ]
         precondition(updates == expected, "Expected \(expected), got \(updates)")
-        testLogicalCPUUsage()
+        testCPUBreakdown()
         testRAMDetails()
         TopAppsRankingTests.testAppCPUUsage()
         await testTopAppsRankIndependentlyWithTheSameCutoff()
@@ -54,40 +54,31 @@ struct UsageMonitorTests {
         precondition(monitor.ramText == "70%", "Process attribution must not affect system totals")
     }
 
-    static func testLogicalCPUUsage() {
-        func ticks(_ busy: UInt32, _ idle: UInt32) -> CPUTicks {
-            CPUTicks(user: busy, system: 0, nice: 0, idle: idle)
-        }
-        let initial = [ticks(0, 0), ticks(0, 0)]
-        let second = [ticks(1, 3), ticks(4, 0)]
-        var samples: [[CPUTicks]?] = [
-                    initial, second, second, [ticks(2, 6)], [ticks(2, 10)], nil, initial, second,
-                    initial, second, initial, second,
-                ]
-        var monitor = UsageMonitor(sampleCPU: { nil }, sampleRAM: { nil }, sampleLogicalCPUs: { samples.removeFirst() }) { _ in }
+    static func testCPUBreakdown() {
+        let start = CPUTicks(user: .max, system: 0, nice: 0, idle: 0)
+        let first = CPUTicks(user: 100, system: 54, nice: 3, idle: 842)
+        let second = CPUTicks(user: 153, system: 159, nice: 3, idle: 1_684)
+        var samples: [CPUTicks?] = [start, first, second, second, nil, start, first, second, first]
+        var updates: [String] = []
+        var monitor = UsageMonitor(sampleCPU: { samples.removeFirst() }, sampleRAM: { nil }) { updates.append($0) }
+
         monitor.refresh()
-        precondition(samples.count == 12, "Closed popover must not sample logical CPUs")
-        monitor.refreshLogicalCPUs(reset: true)
-        precondition(monitor.logicalCPUUsage == nil)
-        monitor.refreshLogicalCPUs()
-        precondition(monitor.logicalCPUUsage == [25, 100])
-        monitor.refreshLogicalCPUs()
-        precondition(monitor.logicalCPUUsage == nil, "Unchanged ticks are not a valid interval")
-        monitor.refreshLogicalCPUs()
-        precondition(monitor.logicalCPUUsage == nil, "Changed layouts must not be compared")
-        monitor.refreshLogicalCPUs()
-        precondition(monitor.logicalCPUUsage == [0])
-        monitor.refreshLogicalCPUs()
-        precondition(monitor.logicalCPUUsage == nil)
-        monitor.refreshLogicalCPUs()
-        precondition(monitor.logicalCPUUsage == nil, "A failed sample breaks the interval")
-        monitor.refreshLogicalCPUs()
-        precondition(monitor.logicalCPUUsage == [25, 100])
-        for event in ["Reopening", "Waking"] {
-            monitor.refreshLogicalCPUs(reset: true)
-            precondition(monitor.logicalCPUUsage == nil, "\(event) must discard the previous baseline")
-            monitor.refreshLogicalCPUs()
-            precondition(monitor.logicalCPUUsage == [25, 100])
-        }
+        precondition(monitor.cpuBreakdown == nil, "A single sample cannot produce a breakdown")
+        monitor.refresh()
+        precondition(monitor.cpuText == "16%")
+        precondition(monitor.cpuBreakdown.map { $0.wholePercentages == (11, 5, 84) } == true)
+        precondition(monitor.cpuBreakdown?.userFraction == 0.104 && monitor.cpuBreakdown?.systemFraction == 0.054)
+        monitor.refresh()
+        precondition(monitor.cpuBreakdown.map { $0.wholePercentages == (5, 11, 84) } == true)
+        precondition(updates == ["CPU — · RAM —", "CPU 16% · RAM —"], "The split can change without the readout changing")
+        monitor.refresh()
+        precondition(monitor.cpuBreakdown == nil, "Unchanged counters do not make a valid interval")
+        monitor.refresh()
+        monitor.refresh()
+        precondition(monitor.cpuBreakdown == nil, "A failed sample breaks the interval")
+        monitor.refresh()
+        precondition(monitor.cpuBreakdown != nil)
+        monitor.refreshAfterWake()
+        precondition(monitor.cpuBreakdown == nil && monitor.cpuText == "—")
     }
 }

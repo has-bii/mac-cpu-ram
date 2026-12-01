@@ -62,6 +62,10 @@ struct ProcessCPUTime: Sendable {
 struct AppCPUUsage: Sendable {
     let name: String
     let percentage: Double
+
+    func share(ofLogicalCPUs count: Int) -> Double {
+        min(100, percentage / Double(count))
+    }
 }
 
 struct AppCPUSampler: Sendable {

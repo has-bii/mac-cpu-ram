@@ -109,27 +109,3 @@ func sampleCPU() -> CPUTicks? {
     let (user, system, idle, nice) = stats.cpu_ticks
     return CPUTicks(user: user, system: system, nice: nice, idle: idle)
 }
-
-func sampleLogicalCPUs() -> [CPUTicks]? {
-    let host = mach_host_self()
-    defer { mach_port_deallocate(mach_task_self_, host) }
-
-    var cpuCount: natural_t = 0
-    var info: processor_info_array_t?
-    var count: mach_msg_type_number_t = 0
-    guard host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &cpuCount, &info, &count) == KERN_SUCCESS,
-          let info else { return nil }
-    defer { vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: info)), vm_size_t(count) * vm_size_t(MemoryLayout<integer_t>.stride)) }
-
-    let stride = Int(CPU_STATE_MAX)
-    guard cpuCount > 0, Int(count) == Int(cpuCount) * stride else { return nil }
-    return (0..<Int(cpuCount)).map { cpu in
-        let ticks = info.advanced(by: cpu * stride)
-        return CPUTicks(
-            user: UInt32(bitPattern: ticks[Int(CPU_STATE_USER)]),
-            system: UInt32(bitPattern: ticks[Int(CPU_STATE_SYSTEM)]),
-            nice: UInt32(bitPattern: ticks[Int(CPU_STATE_NICE)]),
-            idle: UInt32(bitPattern: ticks[Int(CPU_STATE_IDLE)])
-        )
-    }
-}

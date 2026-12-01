@@ -50,6 +50,8 @@ enum TopAppsRankingTests {
         let ranking = sampler.sample(sample(1, reused: true), at: 2_000, apps: owners)
         precondition(ranking?.map(\.name) == ["App 1", "App 6", "App 5", "App 4", "App 3"])
         precondition(ranking?.map(\.percentage) == [150, 60, 50, 40, 30])
+        precondition(ranking?.map { $0.share(ofLogicalCPUs: 8) } == [18.75, 7.5, 6.25, 5, 3.75])
+        precondition(AppCPUUsage(name: "Single worker", percentage: 100).share(ofLogicalCPUs: 8) == 12.5)
         precondition(sampler.sample(sample(1), at: 2_000, apps: owners) == nil)
         precondition(sampler.sample(sample(1), at: 3_000, apps: owners)?.isEmpty == true)
         precondition(sampler.sample(nil, at: 4_000, apps: owners) == nil)

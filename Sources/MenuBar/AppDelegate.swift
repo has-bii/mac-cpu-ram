@@ -1,9 +1,5 @@
 import AppKit
 
-private final class FlippedView: NSView {
-    override var isFlipped: Bool { true }
-}
-
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -15,18 +11,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var clickMonitors: [Any] = []
     private var timer: Timer?
     private var detailsTimer: Timer?
-    private let logicalRows = NSStackView()
-    private let logicalScroll = NSScrollView()
-    private let sampling = NSTextField(labelWithString: "Sampling…")
+    private let cpuDetails = CPUDetailsView()
     private let ramDetails = NSStackView()
     private let ramApps = NSStackView()
     private var ramBreakdownValues: [(label: NSTextField, bytes: KeyPath<RAMBreakdown, UInt64>)] = []
-    private let cpuApps = NSStackView()
     private lazy var topAppsSampling = TopAppsSampling(collect: sampleTopApps) { [weak self] rankings in
         self?.renderTopApps(cpu: rankings.cpu, ram: rankings.ram)
     }
-    private var logicalValues: [(bar: NSProgressIndicator, label: NSTextField)] = []
-    private lazy var monitor = UsageMonitor(sampleCPU: sampleCPU, sampleRAM: sampleRAM, sampleLogicalCPUs: sampleLogicalCPUs) { [weak self] text in
+    private lazy var monitor = UsageMonitor(sampleCPU: sampleCPU, sampleRAM: sampleRAM) { [weak self] text in
         self?.item.button?.title = text
     }
 
@@ -67,8 +59,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             content.addSubview(stack)
             stack.centerXAnchor.constraint(equalTo: content.centerXAnchor).isActive = true
             if name == "CPU" {
-                stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 12).isActive = true
-                configureLogicalCPUDetails(in: content, below: stack)
+                stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20).isActive = true
+                caption.font = .systemFont(ofSize: 12, weight: .medium)
+                value.font = .monospacedDigitSystemFont(ofSize: 46, weight: .bold)
+                stack.spacing = 2
+                cpuDetails.translatesAutoresizingMaskIntoConstraints = false
+                content.addSubview(cpuDetails)
+                NSLayoutConstraint.activate([
+                    cpuDetails.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 15),
+                    cpuDetails.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
+                    cpuDetails.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
+                ])
             } else {
                 stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 8).isActive = true
                 configureRAMDetails(in: content, below: stack)
@@ -82,97 +83,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentSize = size
         popover.behavior = .applicationDefined
         popover.delegate = self
-    }
-
-    private func configureLogicalCPUDetails(in content: NSView, below summary: NSView) {
-        let heading = NSTextField(labelWithString: "Logical CPU Usage")
-        heading.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-        sampling.textColor = .secondaryLabelColor
-        logicalRows.orientation = .vertical
-        logicalRows.alignment = .leading
-        logicalRows.spacing = 6
-        logicalScroll.hasVerticalScroller = true
-        logicalScroll.drawsBackground = false
-        let document = FlippedView()
-        logicalScroll.documentView = document
-        document.translatesAutoresizingMaskIntoConstraints = false
-        logicalRows.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(logicalRows)
-        for view in [heading, logicalScroll, sampling] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(view)
-        }
-        let appsHeading = NSTextField(labelWithString: "Top Apps · CPU Usage")
-        appsHeading.font = heading.font
-        let explanation = NSTextField(labelWithString: "100% = one fully busy logical CPU")
-        explanation.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        explanation.textColor = .secondaryLabelColor
-        cpuApps.orientation = .vertical
-        cpuApps.alignment = .leading
-        cpuApps.spacing = 2
-        let appsSection = NSStackView(views: [appsHeading, explanation, cpuApps])
-        appsSection.orientation = .vertical
-        appsSection.alignment = .leading
-        appsSection.spacing = 4
-        appsSection.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(appsSection)
-        let clip = logicalScroll.contentView
-        NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: summary.bottomAnchor, constant: 14),
-            heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            logicalScroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
-            logicalScroll.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
-            logicalScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            logicalScroll.bottomAnchor.constraint(equalTo: appsSection.topAnchor, constant: -12),
-            appsSection.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
-            appsSection.trailingAnchor.constraint(equalTo: logicalScroll.trailingAnchor),
-            appsSection.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
-            cpuApps.widthAnchor.constraint(equalTo: appsSection.widthAnchor),
-            cpuApps.heightAnchor.constraint(equalToConstant: 90),
-            document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-            document.widthAnchor.constraint(equalTo: clip.widthAnchor),
-            logicalRows.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            logicalRows.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            logicalRows.topAnchor.constraint(equalTo: document.topAnchor),
-            logicalRows.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-            sampling.topAnchor.constraint(equalTo: logicalScroll.topAnchor),
-            sampling.leadingAnchor.constraint(equalTo: heading.leadingAnchor)
-        ])
-    }
-
-    private func updateLogicalCPUDetails() {
-        guard let usage = monitor.logicalCPUUsage else {
-            logicalScroll.isHidden = true
-            sampling.isHidden = false
-            return
-        }
-        sampling.isHidden = true
-        logicalScroll.isHidden = false
-        if logicalValues.count != usage.count {
-            logicalRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            logicalValues = usage.indices.map { index in
-                let name = "CPU \(index + 1)"
-                let title = NSTextField(labelWithString: name)
-                let bar = NSProgressIndicator()
-                bar.isIndeterminate = false
-                bar.maxValue = 100
-                bar.setAccessibilityLabel(name)
-                let label = NSTextField(labelWithString: "")
-                label.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-                label.alignment = .right
-                let row = NSStackView(views: [title, bar, label])
-                row.alignment = .centerY
-                title.widthAnchor.constraint(equalToConstant: 56).isActive = true
-                label.widthAnchor.constraint(equalToConstant: 44).isActive = true
-                logicalRows.addArrangedSubview(row)
-                row.widthAnchor.constraint(equalTo: logicalRows.widthAnchor).isActive = true
-                return (bar, label)
-            }
-        }
-        for (value, percentage) in zip(logicalValues, usage) {
-            value.bar.doubleValue = percentage
-            value.label.stringValue = "\(Int(percentage.rounded()))%"
-        }
     }
 
     private func configureRAMDetails(in content: NSView, below summary: NSView) {
@@ -234,14 +144,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func renderTopApps(cpu: [AppCPUUsage]?, ram: [AppFootprint]?) {
-        renderAppRows(cpu?.map { ($0.name, "\(Int($0.percentage.rounded()))%") },
-                      in: cpuApps, emptyMessage: "No active apps", placeholderColor: .secondaryLabelColor)
+        cpuDetails.renderApps(cpu)
         renderAppRows(ram?.map { ($0.name, Self.formatBytes($0.bytes)) },
                       in: ramApps, emptyMessage: "No app footprints available")
     }
 
     private func renderAppRows(_ rows: [(name: String, value: String)]?, in stack: NSStackView,
-                               emptyMessage: String, placeholderColor: NSColor? = nil) {
+                               emptyMessage: String) {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if let rows, !rows.isEmpty {
             for row in rows {
@@ -249,7 +158,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         } else {
             let label = NSTextField(labelWithString: rows == nil ? "Sampling…" : emptyMessage)
-            if let placeholderColor { label.textColor = placeholderColor }
             stack.addArrangedSubview(label)
         }
     }
@@ -266,9 +174,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func restartDetailsTimer() {
         detailsTimer?.invalidate()
-        monitor.refreshLogicalCPUs(reset: true)
-        updateLogicalCPUDetails()
-        logicalScroll.documentView?.scroll(.zero)
         topAppsSampling.start()
         renderTopApps(cpu: nil, ram: nil)
         refreshTopApps()
@@ -279,8 +184,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func refreshDetails(_ timer: Timer) {
         guard detailsTimer === timer, popover.isShown else { return }
-        monitor.refreshLogicalCPUs()
-        updateLogicalCPUDetails()
         refreshTopApps()
     }
 
@@ -336,6 +239,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updatePopoverValues() {
         cpuValue.stringValue = monitor.cpuText
+        cpuValue.textColor = monitor.cpuBreakdown == nil ? .secondaryLabelColor : .labelColor
+        cpuDetails.renderBreakdown(monitor.cpuBreakdown)
         ramValue.stringValue = monitor.ramText
         for (label, bytes) in ramBreakdownValues {
             label.stringValue = monitor.ramBreakdown.map { Self.formatBytes($0[keyPath: bytes]) } ?? "—"

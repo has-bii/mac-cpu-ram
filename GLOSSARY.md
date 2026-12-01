@@ -17,7 +17,7 @@ App, wired, and compressed memory as a whole percentage of installed physical me
 The panel anchored to the Usage Readout that presents detailed CPU and RAM usage in separate tabs.
 
 **CPU Breakdown**:
-The division of total CPU time over the latest sampling interval into user, system, and idle time. User and system time together make up **CPU Usage**.
+The division of total CPU time over the latest sampling interval into user, system, and idle time. User time includes lower-priority user work; user and system time together make up **CPU Usage**.
 
 **RAM Breakdown**:
 The division of system-wide RAM Usage into app, wired, and compressed memory.

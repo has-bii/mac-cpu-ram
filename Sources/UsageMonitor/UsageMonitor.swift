@@ -4,11 +4,33 @@ struct CPUTicks {
     let nice: UInt32
     let idle: UInt32
 
-    func usage(since previous: CPUTicks) -> Double? {
+    func breakdown(since previous: CPUTicks) -> CPUBreakdown? {
         // Mach exports cumulative 32-bit counters that wrap independently.
-        let busy = Double(user &- previous.user) + Double(system &- previous.system) + Double(nice &- previous.nice)
-        let total = busy + Double(idle &- previous.idle)
-        return total > 0 ? 100 * busy / total : nil
+        let user = UInt64(user &- previous.user) + UInt64(nice &- previous.nice)
+        let system = UInt64(system &- previous.system)
+        let idle = UInt64(idle &- previous.idle)
+        guard user + system + idle > 0 else { return nil }
+        return CPUBreakdown(user: user, system: system, idle: idle)
+    }
+}
+
+struct CPUBreakdown {
+    let user: UInt64
+    let system: UInt64
+    let idle: UInt64
+
+    private var total: UInt64 { user + system + idle }
+    var userFraction: Double { Double(user) / Double(total) }
+    var systemFraction: Double { Double(system) / Double(total) }
+    var busyPercentage: Int { Int(((user + system) * 100 + total / 2) / total) }
+
+    var wholePercentages: (user: Int, system: Int, idle: Int) {
+        let (userFloor, userRemainder) = (user * 100).quotientAndRemainder(dividingBy: total)
+        let (systemFloor, systemRemainder) = (system * 100).quotientAndRemainder(dividingBy: total)
+        // Allocate the rounded busy total to the larger remainder first; User wins ties.
+        let extra = busyPercentage - Int(userFloor + systemFloor)
+        let displayedUser = Int(userFloor) + (extra == 2 || (extra == 1 && userRemainder >= systemRemainder) ? 1 : 0)
+        return (displayedUser, busyPercentage - displayedUser, 100 - busyPercentage)
     }
 }
 
@@ -28,9 +50,7 @@ struct UsageMonitor {
     let sampleCPU: () -> CPUTicks?
     let sampleRAM: () -> RAMBreakdown?
     let render: (String) -> Void
-    private let sampleLogicalCPUs: () -> [CPUTicks]?
-    private var logicalBaseline: [CPUTicks]?
-    private(set) var logicalCPUUsage: [Double]?
+    private(set) var cpuBreakdown: CPUBreakdown?
     private(set) var ramBreakdown: RAMBreakdown?
     private var baseline: CPUTicks?
     private var previous: String?
@@ -40,24 +60,15 @@ struct UsageMonitor {
     init(
         sampleCPU: @escaping () -> CPUTicks?,
         sampleRAM: @escaping () -> RAMBreakdown?,
-        sampleLogicalCPUs: @escaping () -> [CPUTicks]? = { nil },
+
         render: @escaping (String) -> Void
     ) {
         self.sampleCPU = sampleCPU
         self.sampleRAM = sampleRAM
-        self.sampleLogicalCPUs = sampleLogicalCPUs
+
         self.render = render
     }
 
-    mutating func refreshLogicalCPUs(reset: Bool = false) {
-        let previous = reset ? nil : logicalBaseline
-        let current = sampleLogicalCPUs()
-        logicalBaseline = current
-        logicalCPUUsage = nil
-        guard let previous, let current, !current.isEmpty, previous.count == current.count else { return }
-        let usage = zip(current, previous).compactMap { $0.usage(since: $1) }
-        if usage.count == current.count { logicalCPUUsage = usage }
-    }
 
     mutating func refreshAfterWake() {
         baseline = nil
@@ -66,9 +77,9 @@ struct UsageMonitor {
 
     mutating func refresh() {
         let current = sampleCPU()
-        let cpu = baseline.flatMap { current?.usage(since: $0) }
+        cpuBreakdown = baseline.flatMap { current?.breakdown(since: $0) }
         baseline = current
-        cpuText = Self.percentage(cpu)
+        cpuText = cpuBreakdown.map { "\($0.busyPercentage)%" } ?? "—"
         ramBreakdown = sampleRAM()
         ramText = Self.percentage(ramBreakdown?.percentage)
         let text = "CPU \(cpuText) · RAM \(ramText)"
