@@ -33,7 +33,7 @@ make app
 open '.build/Usage Monitor.app'
 ```
 
-Left-click the menu bar readout to open the popover, then select the **CPU** or **RAM** tab. Right-click it and choose **Quit** to exit. The readout updates roughly every second. The breakdowns and both Top Apps rankings update at the same cadence while the popover is open. RAM Top Apps can appear on the first successful scan; CPU Top Apps waits for a valid sampling interval.
+Left-click the menu bar readout to open the popover, then select the **CPU** or **RAM** tab. Right-click it and choose **Quit** to exit. The readout updates roughly every two seconds. The breakdowns and both Top Apps rankings update at the same cadence while the popover is open. RAM Top Apps can appear on the first successful scan; CPU Top Apps waits for a valid sampling interval.
 
 **Launch at Login** requires macOS 13 or later. To enable or disable it, right-click the menu bar readout and choose **Launch at Login**. When checked, Usage Monitor starts in the menu bar when you sign in, without opening the popover. It’s off by default.
 
