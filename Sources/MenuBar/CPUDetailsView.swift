@@ -5,7 +5,7 @@ final class CPUDetailsView: NSView {
     private static let colors = [Style.usageFill, Style.color(0x805cbf, 0xb799f1), Style.cpuTrack]
     private let gauge = UsageGauge(track: Style.cpuTrack, valueSize: 24)
     private let usageContext = Style.label("Sampling…", size: 12, weight: .medium, color: Style.secondaryText)
-    private let rows = NSStackView()
+    private let rows = TopAppRows(.cpu)
     private let appsMessage = NSStackView()
     private let appsStatus = NSTextField(labelWithString: "Sampling…")
     private let emptyExplanation = NSTextField(labelWithString: "No identifiable apps used CPU in this sample.")
@@ -27,9 +27,6 @@ final class CPUDetailsView: NSView {
         let appsRule = Style.divider(Style.rule)
         let breakdownRule = Style.divider(Style.rule)
 
-        rows.orientation = .vertical
-        rows.alignment = .leading
-        rows.spacing = 0
         emptyExplanation.font = UsagePopoverStyle.font(11)
         emptyExplanation.textColor = UsagePopoverStyle.secondaryText
         appsMessage.orientation = .vertical
@@ -112,28 +109,18 @@ final class CPUDetailsView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func renderApps(_ apps: [AppCPUUsage]?) {
-        rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let hasRows = apps?.isEmpty == false
-        rows.isHidden = !hasRows
         appsMessage.isHidden = hasRows
-        appsStatus.stringValue = apps == nil ? "Sampling…" : "No active apps"
-        appsStatus.font = UsagePopoverStyle.font(13, apps == nil ? .regular : .medium)
-        appsStatus.textColor = apps == nil ? UsagePopoverStyle.secondaryText : UsagePopoverStyle.text
-        emptyExplanation.isHidden = apps?.isEmpty != true
-        let count = ProcessInfo.processInfo.processorCount
-        for (index, app) in (apps ?? []).enumerated() {
-            if index > 0 { addAppRow(UsagePopoverStyle.divider(UsagePopoverStyle.rowRule)) }
-            let name = Style.label(app.name, size: 13)
-            name.lineBreakMode = .byTruncatingTail
-            name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let amount = Style.label(String(format: "%.1f%%", locale: .current, app.share(ofLogicalCPUs: count)), size: 13)
-            amount.setContentHuggingPriority(.required, for: .horizontal)
-            let row = NSStackView(views: [name, amount])
-            row.distribution = .fill
-            row.alignment = .top
-            row.heightAnchor.constraint(equalToConstant: 21).isActive = true
-            addAppRow(row)
+        if !hasRows {
+            appsStatus.stringValue = apps == nil ? "Sampling…" : "No active apps"
+            appsStatus.font = Style.font(13, apps == nil ? .regular : .medium)
+            appsStatus.textColor = apps == nil ? Style.secondaryText : Style.text
+            emptyExplanation.isHidden = apps?.isEmpty != true
         }
+        let count = ProcessInfo.processInfo.processorCount
+        rows.render((apps ?? []).map { app in
+            (app.name, String(format: "%.1f%%", locale: .current, app.share(ofLogicalCPUs: count)))
+        })
     }
 
     func renderUsage(_ breakdown: CPUBreakdown?, text: String) {
@@ -148,10 +135,5 @@ final class CPUDetailsView: NSView {
             label.stringValue = "\(percentage)%"
         }
         bar.stops = Array(zip([breakdown.userFraction, breakdown.busyFraction, 1], Self.colors))
-    }
-
-    private func addAppRow(_ view: NSView) {
-        rows.addArrangedSubview(view)
-        view.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
     }
 }

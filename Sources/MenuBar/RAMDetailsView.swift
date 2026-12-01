@@ -16,7 +16,7 @@ final class RAMDetailsView: NSView {
     private let unavailable = Style.label("Reading unavailable", size: 15, weight: .medium, color: Style.secondaryText)
     private let appsColumn = Style.label("Memory Footprint", size: 11, weight: .medium, color: Style.secondaryText)
     private let appsStatus = Style.label("Sampling…", size: 13, color: Style.secondaryText)
-    private let rows = NSStackView()
+    private let rows = TopAppRows(.ram)
     private let bar = UsageBreakdownBar()
     private let dots = categories.map { _ in NSBox() }
     private let values = categories.map { _ in Style.label("—", size: 17, weight: .medium) }
@@ -34,9 +34,6 @@ final class RAMDetailsView: NSView {
         let breakdownRule = Style.divider(Style.rule)
         let appsHeading = Style.label("Top Apps", size: 15, weight: .bold)
         let breakdownHeading = Style.label("RAM Breakdown", size: 15, weight: .bold)
-        rows.orientation = .vertical
-        rows.alignment = .leading
-        rows.spacing = 0
 
         let fullWidth: [NSView] = [appsRule, rows, breakdownRule, bar]
         let summary: [NSView] = [caption, amount, installed, unavailable]
@@ -104,26 +101,11 @@ final class RAMDetailsView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func renderApps(_ apps: [AppFootprint]?) {
-        rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let hasRows = apps?.isEmpty == false
         appsColumn.isHidden = !hasRows
         appsStatus.isHidden = hasRows
-        appsStatus.stringValue = apps == nil ? "Sampling…" : "No app footprints available"
-        for (index, app) in (apps ?? []).enumerated() {
-            if index > 0 { addRow(Style.divider(Style.rowRule)) }
-            let name = Style.label(app.name, size: 13)
-            name.lineBreakMode = .byTruncatingTail
-            name.widthAnchor.constraint(equalToConstant: 166).isActive = true
-            name.toolTip = app.name
-            let footprint = Style.label(formatBytes(app.bytes), size: 13)
-            footprint.alignment = .right
-            let row = NSStackView(views: [name, footprint])
-            row.spacing = 0
-            row.distribution = .fill
-            row.alignment = .centerY
-            row.heightAnchor.constraint(equalToConstant: 21).isActive = true
-            addRow(row)
-        }
+        if !hasRows { appsStatus.stringValue = apps == nil ? "Sampling…" : "No app footprints available" }
+        rows.render((apps ?? []).map { ($0.name, formatBytes($0.bytes)) })
     }
 
     func renderUsage(_ breakdown: RAMBreakdown?, text: String) {
@@ -160,10 +142,6 @@ final class RAMDetailsView: NSView {
         }
     }
 
-    private func addRow(_ row: NSView) {
-        rows.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
-    }
 
     private func setAmount(_ text: String, in label: NSTextField, font: NSFont, maxWidth: CGFloat) {
         label.stringValue = text

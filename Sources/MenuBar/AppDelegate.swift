@@ -18,8 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var detailsTimer: Timer?
     private let cpuDetails = CPUDetailsView()
     private let ramDetails = RAMDetailsView()
+    private var latestRankings: TopAppsSampling.Rankings?
     private lazy var topAppsSampling = TopAppsSampling(collect: sampleTopApps) { [weak self] rankings in
-        self?.renderTopApps(cpu: rankings.cpu, ram: rankings.ram)
+        self?.latestRankings = rankings
+        self?.renderTopApps()
     }
     private lazy var monitor = UsageMonitor(sampleCPU: sampleCPU, sampleRAM: sampleRAM) { [weak self] text in
         self?.item.button?.title = text
@@ -98,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func tabChanged(_ sender: NSSegmentedControl) {
         tabs.selectTabViewItem(at: sender.selectedSegment)
         sender.needsDisplay = true
+        if popover.isShown { renderTopApps() }
     }
 
 
@@ -111,9 +114,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func renderTopApps(cpu: [AppCPUUsage]?, ram: [AppFootprint]?) {
-        cpuDetails.renderApps(cpu)
-        ramDetails.renderApps(ram)
+    private func renderTopApps() {
+        if tabSelector.selectedSegment == 1 {
+            ramDetails.renderApps(latestRankings?.ram)
+        } else {
+            cpuDetails.renderApps(latestRankings?.cpu)
+        }
     }
 
     private func stopDetailsSampling() {
@@ -125,7 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func restartDetailsTimer() {
         detailsTimer?.invalidate()
         topAppsSampling.start()
-        renderTopApps(cpu: nil, ram: nil)
+        latestRankings = nil
+        renderTopApps()
         refreshTopApps()
         detailsTimer = makeSamplingTimer(selector: #selector(refreshDetails(_:)))
     }
