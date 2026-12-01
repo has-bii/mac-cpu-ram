@@ -38,23 +38,24 @@ func sampleProcesses() -> (footprints: [ProcessFootprint], cpuTimes: [ProcessCPU
     let capacity = Int32(pids.count * MemoryLayout<pid_t>.stride)
     let count = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, capacity) }
     guard count > 0 else { return nil }
-    var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    var pathBytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
     var footprints: [ProcessFootprint] = []
     var cpuTimes: [ProcessCPUTime] = []
     for pid in pids.prefix(Int(count)) where pid > 0 {
         if Task.isCancelled { return nil }
-        let capacity = UInt32(path.count)
-        let length = path.withUnsafeMutableBytes { proc_pidpath(pid, $0.baseAddress, capacity) }
+        let capacity = UInt32(pathBytes.count)
+        let length = pathBytes.withUnsafeMutableBytes { proc_pidpath(pid, $0.baseAddress, capacity) }
         guard length > 0 else { continue }
-        let executable = String(decoding: path.prefix(Int(length)), as: UTF8.self)
+        let executablePath = String(decoding: pathBytes.prefix(Int(length)), as: UTF8.self)
+        let identity = ProcessIdentity(pid: pid, executablePath: executablePath)
         var usage = rusage_info_v2()
         let status = withUnsafeMutableBytes(of: &usage) {
             proc_pid_rusage(pid, RUSAGE_INFO_V2, $0.baseAddress?.assumingMemoryBound(to: rusage_info_t?.self))
         }
         guard status == 0 else { continue }
-        footprints.append(ProcessFootprint(pid: pid, path: executable, bytes: usage.ri_phys_footprint))
+        footprints.append(ProcessFootprint(identity: identity, bytes: usage.ri_phys_footprint))
         if usage.ri_proc_start_abstime != 0 {
-            cpuTimes.append(ProcessCPUTime(pid: pid, path: executable, startAbstime: usage.ri_proc_start_abstime,
+            cpuTimes.append(ProcessCPUTime(identity: identity, startAbstime: usage.ri_proc_start_abstime,
                                            cpuTicks: usage.ri_user_time + usage.ri_system_time))
         }
     }
@@ -333,8 +334,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func refreshTopApps() {
         topAppsSampling.refresh(apps: NSWorkspace.shared.runningApplications.compactMap { app -> RunningApp? in
             guard let url = app.bundleURL, url.pathExtension.lowercased() == "app", let name = app.localizedName else { return nil }
-            return RunningApp(pid: app.processIdentifier, name: name, path: url.path,
-                              executable: app.executableURL?.path, isRegular: app.activationPolicy == .regular)
+            return RunningApp(pid: app.processIdentifier, name: name, bundlePath: url.path,
+                              executablePath: app.executableURL?.path, isRegular: app.activationPolicy == .regular)
         })
     }
 
