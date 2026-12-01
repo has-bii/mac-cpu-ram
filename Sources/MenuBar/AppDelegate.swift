@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let quitMenu = NSMenu()
     private var clickMonitors: [Any] = []
     private var appearanceObservation: NSKeyValueObservation?
-    private let samplingInterval: TimeInterval = 1
+    private let samplingInterval: TimeInterval = 5
     private let samplingTolerance: TimeInterval = 0.1
     private var timer: Timer?
     private var detailsTimer: Timer?
