@@ -115,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func renderTopApps() {
-        if tabSelector.selectedSegment == 1 {
+        if tabs.selectedTabViewItem?.view === ramDetails {
             ramDetails.renderApps(latestRankings?.ram)
         } else {
             cpuDetails.renderApps(latestRankings?.cpu)
