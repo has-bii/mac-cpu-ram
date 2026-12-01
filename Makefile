@@ -8,6 +8,7 @@ app:
 	mkdir -p "$(APP)/Contents/MacOS"
 	swiftc -swift-version 6 -O $(APP_SOURCES) -o "$(APP)/Contents/MacOS/UsageMonitor"
 	cp Info.plist "$(APP)/Contents/Info.plist"
+	codesign --force --sign - "$(APP)"
 
 test:
 	mkdir -p .build

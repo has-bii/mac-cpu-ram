@@ -176,21 +176,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let needsApproval = enabling && updatedStatus == .requiresApproval
         guard needsApproval || failure != nil || (updatedStatus == .enabled) != enabling else { return }
 
-        let alert = NSAlert()
-        alert.messageText = needsApproval ? "Launch at Login Needs Approval" : "Could Not Change Launch at Login"
-        alert.informativeText = needsApproval
-            ? "Allow Usage Monitor in System Settings to launch it when you sign in."
-            : failure ?? "macOS did not apply the requested change."
-        if needsApproval {
-            alert.addButton(withTitle: "Open System Settings")
-            alert.addButton(withTitle: "Not Now")
-        } else {
-            alert.addButton(withTitle: "OK")
-        }
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn && needsApproval {
-            SMAppService.openSystemSettingsLoginItems()
+        guard needsApproval else {
+            showLaunchAtLoginFailure(failure)
+            return
         }
+
+        let alert = NSAlert()
+        alert.messageText = "Launch at Login Needs Approval"
+        alert.informativeText = "Allow Usage Monitor in System Settings to launch it when you sign in."
+        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: "Not Now")
+        alert.addButton(withTitle: "Turn Off Launch at Login")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            SMAppService.openSystemSettingsLoginItems()
+        case .alertThirdButtonReturn:
+            do {
+                try service.unregister()
+            } catch {
+                showLaunchAtLoginFailure(error.localizedDescription)
+            }
+        default:
+            break
+        }
+    }
+
+    private func showLaunchAtLoginFailure(_ detail: String?) {
+        let alert = NSAlert()
+        alert.messageText = "Could Not Change Launch at Login"
+        alert.informativeText = detail ?? "macOS did not apply the requested change."
+        alert.runModal()
     }
 
     private func watchOutsideClicks(relativeTo button: NSStatusBarButton) {
