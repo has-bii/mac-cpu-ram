@@ -13,14 +13,14 @@ final class RAMDetailsView: NSView {
     private lazy var captionBaseline = caption.firstBaselineAnchor.constraint(equalTo: topAnchor, constant: 36)
     private let amount = Style.label("", size: 33, weight: .bold)
     private let installed = Style.label("", size: 12, weight: .medium, color: Style.secondaryText)
-    private let unavailable = Style.label("Reading unavailable", size: 14, weight: .medium)
+    private let unavailable = Style.label("Reading unavailable", size: 15, weight: .medium, color: Style.secondaryText)
     private let appsColumn = Style.label("Memory Footprint", size: 11, weight: .medium, color: Style.secondaryText)
     private let appsStatus = Style.label("Sampling…", size: 13, color: Style.secondaryText)
     private let rows = NSStackView()
     private let bar = UsageBreakdownBar()
     private let dots = categories.map { _ in NSBox() }
     private let values = categories.map { _ in Style.label("—", size: 17, weight: .medium) }
-    private let breakdownNote = Style.label("", size: 11, color: Style.secondaryText)
+    private let breakdownNote = Style.label("", size: 10.5, color: Style.secondaryText)
     private let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .memory
@@ -32,8 +32,8 @@ final class RAMDetailsView: NSView {
         super.init(frame: .zero)
         let appsRule = Style.divider(Style.rule)
         let breakdownRule = Style.divider(Style.rule)
-        let appsHeading = Style.label("Top Apps", size: 14, weight: .bold)
-        let breakdownHeading = Style.label("RAM Breakdown", size: 14, weight: .bold)
+        let appsHeading = Style.label("Top Apps", size: 15, weight: .bold)
+        let breakdownHeading = Style.label("RAM Breakdown", size: 15, weight: .bold)
         rows.orientation = .vertical
         rows.alignment = .leading
         rows.spacing = 0
@@ -46,13 +46,13 @@ final class RAMDetailsView: NSView {
         }
 
         NSLayoutConstraint.activate(fullWidth.flatMap { [
-            $0.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            $0.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+            $0.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Style.contentInset),
+            $0.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Style.contentInset),
         ] } + summary.flatMap { [
-            $0.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 140),
-            $0.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -18),
+            $0.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Style.summaryLeading),
+            $0.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Style.contentInset),
         ] } + [
-            gauge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 33),
+            gauge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Style.gaugeLeading),
             gauge.topAnchor.constraint(equalTo: topAnchor, constant: 13),
             captionBaseline,
             amount.firstBaselineAnchor.constraint(equalTo: topAnchor, constant: 68),
@@ -139,7 +139,9 @@ final class RAMDetailsView: NSView {
         for (index, category) in Self.categories.enumerated() {
             dots[index].fillColor = hasReading ? category.color : Self.track
             let text = reading.map { formatBytes($0[keyPath: category.bytes]) } ?? "—"
-            setAmount(text, in: values[index], font: Style.font(17, .medium), maxWidth: 73)
+            let value = values[index]
+            value.textColor = hasReading ? Style.text : Style.secondaryText
+            setAmount(text, in: value, font: Style.font(17, .medium), maxWidth: 73)
         }
         bar.stops = [(1, Self.track)]
         guard let breakdown = reading else { return }
@@ -151,11 +153,11 @@ final class RAMDetailsView: NSView {
         breakdownNote.stringValue = "Breakdown of the \(total) used."
 
         guard used > 0 else { return }
-        bar.stops = [
-            (Double(breakdown.app) / Double(used), Self.categories[0].color),
-            (Double(breakdown.app + breakdown.wired) / Double(used), Self.categories[1].color),
-            (1, Self.categories[2].color),
-        ]
+        var end: UInt64 = 0
+        bar.stops = Self.categories.map { category in
+            end += breakdown[keyPath: category.bytes]
+            return (Double(end) / Double(used), category.color)
+        }
     }
 
     private func addRow(_ row: NSView) {

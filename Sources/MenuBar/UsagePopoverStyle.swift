@@ -14,6 +14,10 @@ enum UsagePopoverStyle {
     static let usageFill = color(0x0a72e2, 0x64acff)
     static let cpuTrack = color(0xd8dae2, 0x54545d)
 
+    static let contentInset: CGFloat = 18
+    static let gaugeLeading: CGFloat = 33
+    static let summaryLeading: CGFloat = 140
+
     static func color(_ light: UInt32, _ dark: UInt32) -> NSColor {
         NSColor(name: nil) { appearance in
             let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light

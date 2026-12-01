@@ -79,12 +79,12 @@ final class CPUDetailsView: NSView {
             addSubview(view)
         }
         NSLayoutConstraint.activate(fullWidth.flatMap { [
-            $0.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            $0.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+            $0.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Style.contentInset),
+            $0.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Style.contentInset),
         ] } + [
-            gauge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 33),
+            gauge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Style.gaugeLeading),
             gauge.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            usageHeading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 140),
+            usageHeading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Style.summaryLeading),
             usageHeading.firstBaselineAnchor.constraint(equalTo: topAnchor, constant: 43),
             usageContext.leadingAnchor.constraint(equalTo: usageHeading.leadingAnchor),
             usageContext.firstBaselineAnchor.constraint(equalTo: topAnchor, constant: 62),
@@ -154,5 +154,4 @@ final class CPUDetailsView: NSView {
         rows.addArrangedSubview(view)
         view.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
     }
-
 }

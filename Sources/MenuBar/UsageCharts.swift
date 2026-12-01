@@ -51,7 +51,7 @@ final class UsageGauge: NSView {
 }
 
 final class UsageBreakdownBar: NSView {
-    var stops: [(end: Double, color: NSColor)] = [] {
+    var stops: [(endFraction: Double, color: NSColor)] = [] {
         didSet { needsDisplay = true }
     }
 
@@ -59,8 +59,8 @@ final class UsageBreakdownBar: NSView {
         NSGraphicsContext.saveGraphicsState()
         let radius = bounds.height / 2
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).addClip()
-        let segments = zip([0] + stops.map(\.end), stops)
-            .map { (start: $0.0, end: $0.1.end, color: $0.1.color) }
+        let segments = zip([0] + stops.map(\.endFraction), stops)
+            .map { (start: $0.0, end: $0.1.endFraction, color: $0.1.color) }
             .filter { $0.end > $0.start }
         for (start, end, color) in segments {
             color.setFill()
