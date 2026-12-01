@@ -94,6 +94,77 @@ struct RAMMonitorTests {
         sampler.reset()
         precondition(sampler.sample(sample(2), at: 8_000, apps: owners) == nil, "Reset must discard the previous interval")
         precondition(sampler.sample(sample(3), at: 9_000, apps: owners)?.first?.percentage == 150)
+        testAppCPULaunchSpike()
+        testAppCPUHelperLaunch()
+        testAppCPUPIDReuse()
+        testAppCPULaunchBoundaries()
+    }
+
+    static func testAppCPULaunchSpike() {
+        let steady = RunningApp(pid: 1, name: "Steady", path: "/Apps/Steady.app", isRegular: true)
+        let launch = RunningApp(pid: 2, name: "Launch", path: "/Apps/Launch.app", isRegular: true)
+        let before = ProcessCPUTime(pid: 1, path: steady.path + "/binary", startAbstime: 100, cpuTicks: 400)
+        let after = ProcessCPUTime(pid: 1, path: before.path, startAbstime: 100, cpuTicks: 410)
+        let spike = ProcessCPUTime(pid: 2, path: launch.path + "/binary", startAbstime: 1_050, cpuTicks: 900)
+        var sampler = AppCPUSampler()
+
+        precondition(sampler.sample([before], at: 1_000, apps: [steady]) == nil)
+        let ranking = sampler.sample([after, spike], at: 2_000, apps: [steady, launch])
+        precondition(ranking?.map(\.name) == ["Launch", "Steady"], "A launch spike must rank in its first interval")
+        precondition(ranking?.map(\.percentage) == [90, 1])
+    }
+
+    static func testAppCPUHelperLaunch() {
+        let app = RunningApp(pid: 1, name: "Owner", path: "/Apps/Owner.app", isRegular: true)
+        let helperPath = app.path + "/Helpers/Worker.app"
+        let helper = RunningApp(pid: 2, name: "Worker", path: helperPath, executable: helperPath + "/worker")
+        let before = ProcessCPUTime(pid: 1, path: app.path + "/binary", startAbstime: 100, cpuTicks: 500)
+        let after = ProcessCPUTime(pid: 1, path: before.path, startAbstime: 100, cpuTicks: 1_100)
+        let worker = ProcessCPUTime(pid: 2, path: helperPath + "/worker", startAbstime: 1_200, cpuTicks: 700)
+        var sampler = AppCPUSampler()
+
+        precondition(sampler.sample([before], at: 1_000, apps: [app]) == nil)
+        let ranking = sampler.sample([after, worker], at: 2_000, apps: [app, helper])
+        precondition(ranking?.map(\.name) == ["Owner"], "A new helper must rank under its owner")
+        precondition(ranking?.map(\.percentage) == [130], "Combined App CPU Usage can exceed 100%")
+    }
+
+    static func testAppCPUPIDReuse() {
+        let app = RunningApp(pid: 1, name: "App", path: "/Apps/App.app", isRegular: true)
+        let binary = app.path + "/binary"
+        for oldTicks: UInt64 in [100, 800] {
+            let old = ProcessCPUTime(pid: 1, path: binary, startAbstime: 100, cpuTicks: oldTicks)
+            let replacement = ProcessCPUTime(pid: 1, path: binary, startAbstime: 1_100, cpuTicks: 400)
+            let next = ProcessCPUTime(pid: 1, path: binary, startAbstime: 1_100, cpuTicks: 450)
+            var sampler = AppCPUSampler()
+
+            precondition(sampler.sample([old], at: 1_000, apps: [app]) == nil)
+            let ranking = sampler.sample([replacement], at: 2_000, apps: [app])
+            precondition(ranking?.map(\.percentage) == [40], "A reused PID must count only the replacement's own CPU time")
+            precondition(sampler.sample([next], at: 3_000, apps: [app])?.map(\.percentage) == [5])
+        }
+    }
+
+    static func testAppCPULaunchBoundaries() {
+        let app = RunningApp(pid: 1, name: "App", path: "/Apps/App.app", isRegular: true)
+        func process(start: UInt64, ticks: UInt64) -> ProcessCPUTime {
+            ProcessCPUTime(pid: app.pid, path: app.path + "/binary", startAbstime: start, cpuTicks: ticks)
+        }
+        let cases: [(start: UInt64, ticks: UInt64, expected: [Double]?)] = [
+            (0, 100, nil), (999, 100, nil), (1_000, 100, nil), (1_001, 100, [10]), (2_000, 0, []),
+        ]
+        for (start, ticks, expected) in cases {
+            var sampler = AppCPUSampler()
+            precondition(sampler.sample([], at: 1_000, apps: []) == nil)
+            let ranking = sampler.sample([process(start: start, ticks: ticks)], at: 2_000, apps: [app])
+            precondition(ranking?.map(\.percentage) == expected, "Unexpected ranking for launch tick \(start)")
+        }
+
+        var sampler = AppCPUSampler()
+        precondition(sampler.sample([], at: 1_000, apps: []) == nil)
+        precondition(sampler.sample([process(start: 2_001, ticks: 50)], at: 2_000, apps: [app]) == nil)
+        let ranking = sampler.sample([process(start: 2_001, ticks: 200)], at: 3_000, apps: [app])
+        precondition(ranking?.map(\.percentage) == [20], "A process observed after the boundary must count in the next interval")
     }
 
     static func testLogicalCPUUsage() {

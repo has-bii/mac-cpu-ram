@@ -73,20 +73,30 @@ struct AppCPUSampler {
     // nil means no valid interval; an empty ranking means no apps used measurable CPU.
     mutating func sample(_ processes: [ProcessCPUTime]?, at uptime: UInt64, apps: [RunningApp]) -> [AppCPUUsage]? {
         let previous = baseline
-        baseline = processes.map { (uptime, Dictionary($0.map { ($0.pid, $0) }, uniquingKeysWith: { _, last in last })) }
+        baseline = processes.map { processes in
+            // A scan can observe launches after its timestamp; leave those for the next interval.
+            let started = processes.lazy.filter { $0.startAbstime > 0 && $0.startAbstime <= uptime }
+            return (uptime, Dictionary(started.map { ($0.pid, $0) }, uniquingKeysWith: { _, last in last }))
+        }
         guard let baseline, let previous, uptime > previous.uptime else { return nil }
         let elapsed = Double(uptime - previous.uptime)
         var totals: [String: (name: String, time: UInt64)] = [:]
-        var hasComparableProcess = false
+        var hasMeasuredProcess = false
         for process in baseline.processes.values {
-            guard let old = previous.processes[process.pid], old.startAbstime == process.startAbstime,
-                  process.cpuTicks >= old.cpuTicks else { continue }
-            hasComparableProcess = true
-            guard process.cpuTicks > old.cpuTicks,
+            let time: UInt64
+            if let old = previous.processes[process.pid], old.startAbstime == process.startAbstime {
+                guard process.cpuTicks >= old.cpuTicks else { continue }
+                time = process.cpuTicks - old.cpuTicks
+            } else {
+                guard process.startAbstime > previous.uptime else { continue }
+                time = process.cpuTicks
+            }
+            hasMeasuredProcess = true
+            guard time > 0,
                   let owner = RunningApp.owner(pid: process.pid, executable: process.path, among: apps) else { continue }
-            totals[owner.path] = (owner.name, (totals[owner.path]?.time ?? 0) + (process.cpuTicks - old.cpuTicks))
+            totals[owner.path] = (owner.name, (totals[owner.path]?.time ?? 0) + time)
         }
-        guard hasComparableProcess else { return nil }
+        guard hasMeasuredProcess else { return nil }
         return totals.sorted { lhs, rhs in
             if lhs.value.time != rhs.value.time { return lhs.value.time > rhs.value.time }
             if lhs.value.name != rhs.value.name { return lhs.value.name < rhs.value.name }
