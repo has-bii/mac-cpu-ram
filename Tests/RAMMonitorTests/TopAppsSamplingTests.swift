@@ -8,14 +8,61 @@ private struct ScriptedProcessSamples {
         collect = { await withCheckedContinuation { steps.yield($0) } }
     }
 
-    static let app = RunningApp(pid: 42, name: "Editor", path: "/Apps/Editor.app", isRegular: true)
+    static let app = RunningApp(pid: 42, name: "Editor", bundlePath: "/Apps/Editor.app", isRegular: true)
 
     static func sample(uptime: UInt64, ticks: UInt64, bytes: UInt64) -> TopAppsSampling.Sample {
-        let path = app.path + "/editor"
+        let identity = ProcessIdentity(pid: app.pid, executablePath: app.bundlePath + "/editor")
         return (uptime, (
-            [ProcessFootprint(pid: app.pid, path: path, bytes: bytes)],
-            [ProcessCPUTime(pid: app.pid, path: path, startAbstime: 1, cpuTicks: ticks)]
+            [ProcessFootprint(identity: identity, bytes: bytes)],
+            [ProcessCPUTime(identity: identity, startAbstime: 1, cpuTicks: ticks)]
         ))
+    }
+}
+
+@MainActor
+func testTopAppsRankIndependentlyWithTheSameCutoff() async {
+    let script = ScriptedProcessSamples()
+    var requests = script.requests.makeAsyncIterator()
+    var published: [TopAppsSampling.Rankings] = []
+    let sampling = TopAppsSampling(collect: script.collect) { published.append($0) }
+    let fixtures: [(name: String, bundle: String, ticks: UInt64, bytes: UInt64)] = [
+        ("Builder", "Builder", 1_100, 500),
+        ("Browser", "Browser", 500, 1_100),
+        ("Reader", "Reader", 700, 700),
+        // Bundle path order disagrees with display name order at the cutoff.
+        ("Writer", "A", 300, 300),
+        ("Mail", "B", 300, 300),
+        ("Calendar", "Z", 300, 300),
+    ]
+    let apps = fixtures.enumerated().map { index, fixture in
+        let executablePath = fixture.name == "Browser" ? "/Volumes/Apps/Browser.app/binary" : nil
+        return RunningApp(pid: Int32(index + 1), name: fixture.name, bundlePath: "/Apps/\(fixture.bundle).app",
+                          executablePath: executablePath, isRegular: true)
+    }
+    let identities = apps.map { app in
+        ProcessIdentity(pid: app.pid, executablePath: app.executablePath ?? (app.bundlePath + "/binary"))
+    }
+
+    sampling.start()
+    for step: UInt64 in 1...3 {
+        let order = step == 2 ? Array(apps.indices.reversed()) : Array(apps.indices)
+        let footprints = order.map { index in
+            ProcessFootprint(identity: identities[index], bytes: fixtures[index].bytes)
+        }
+        let cpuTimes = order.map { index in
+            ProcessCPUTime(identity: identities[index], startAbstime: 1, cpuTicks: step * fixtures[index].ticks)
+        }
+        let pending = sampling.refresh(apps: order.map { apps[$0] })!
+        await requests.next()!.resume(returning: (step * 1_000, (footprints, cpuTimes)))
+        await pending.value
+    }
+
+    precondition(published.count == 3 && published[0].cpu == nil)
+    for ranking in published.dropFirst() {
+        precondition(ranking.cpu?.map(\.name) == ["Builder", "Reader", "Browser", "Calendar", "Mail"],
+                     "CPU must rank by App CPU Usage and break ties by app name before cutting off at five")
+        precondition(ranking.ram.map(\.name) == ["Browser", "Reader", "Builder", "Calendar", "Mail"],
+                     "RAM must rank by App RAM Usage and break ties by app name before cutting off at five")
     }
 }
 

@@ -24,27 +24,53 @@ struct RAMBreakdown {
     }
 }
 
+struct ProcessIdentity: Sendable {
+    let pid: Int32
+    let executablePath: String
+}
+
 struct RunningApp: Sendable {
     let pid: Int32
     let name: String
-    let path: String
-    var executable: String? = nil
+    let bundlePath: String
+    var executablePath: String? = nil
     var isRegular = false
 
-    static func owner(pid: Int32, executable: String, among apps: [RunningApp]) -> RunningApp? {
-        let direct = apps.first { $0.pid == pid && $0.executable == executable }
+    static func owner(of process: ProcessIdentity, among apps: [RunningApp]) -> RunningApp? {
+        let direct = apps.first { $0.pid == process.pid && $0.executablePath == process.executablePath }
         if let direct, direct.isRegular { return direct }
-        let enclosing = apps.filter { executable.hasPrefix($0.path + "/") }
+        let enclosing = apps.filter { process.executablePath.hasPrefix($0.bundlePath + "/") }
         // A nested foreground app owns its own helpers; background bundles typically belong to the enclosing app.
-        return enclosing.filter(\.isRegular).max { $0.path.count < $1.path.count }
-            ?? enclosing.min { $0.path.count < $1.path.count }
+        return enclosing.filter(\.isRegular).max { $0.bundlePath.count < $1.bundlePath.count }
+            ?? enclosing.min { $0.bundlePath.count < $1.bundlePath.count }
             ?? direct
     }
 }
 
+private struct AppUsageRanking {
+    private let apps: [RunningApp]
+    private var totals: [String: (name: String, amount: UInt64)] = [:]
+
+    init(apps: [RunningApp]) {
+        self.apps = apps
+    }
+
+    mutating func add(_ amount: UInt64, for process: ProcessIdentity) {
+        guard amount > 0, let owner = RunningApp.owner(of: process, among: apps) else { return }
+        totals[owner.bundlePath] = (owner.name, (totals[owner.bundlePath]?.amount ?? 0) + amount)
+    }
+
+    func topApps() -> [(name: String, amount: UInt64)] {
+        totals.sorted { lhs, rhs in
+            if lhs.value.amount != rhs.value.amount { return lhs.value.amount > rhs.value.amount }
+            if lhs.value.name != rhs.value.name { return lhs.value.name < rhs.value.name }
+            return lhs.key < rhs.key
+        }.prefix(5).map(\.value)
+    }
+}
+
 struct ProcessFootprint: Sendable {
-    let pid: Int32
-    let path: String
+    let identity: ProcessIdentity
     let bytes: UInt64
 }
 
@@ -54,8 +80,7 @@ struct AppFootprint: Sendable {
 }
 
 struct ProcessCPUTime: Sendable {
-    let pid: Int32
-    let path: String
+    let identity: ProcessIdentity
     let startAbstime: UInt64
     let cpuTicks: UInt64
 }
@@ -76,15 +101,15 @@ struct AppCPUSampler: Sendable {
         baseline = processes.map { processes in
             // A scan can observe launches after its timestamp; leave those for the next interval.
             let started = processes.lazy.filter { $0.startAbstime > 0 && $0.startAbstime <= uptime }
-            return (uptime, Dictionary(started.map { ($0.pid, $0) }, uniquingKeysWith: { _, last in last }))
+            return (uptime, Dictionary(started.map { ($0.identity.pid, $0) }, uniquingKeysWith: { _, last in last }))
         }
         guard let baseline, let previous, uptime > previous.uptime else { return nil }
         let elapsed = Double(uptime - previous.uptime)
-        var totals: [String: (name: String, time: UInt64)] = [:]
+        var ranking = AppUsageRanking(apps: apps)
         var hasMeasuredProcess = false
         for process in baseline.processes.values {
             let time: UInt64
-            if let old = previous.processes[process.pid], old.startAbstime == process.startAbstime {
+            if let old = previous.processes[process.identity.pid], old.startAbstime == process.startAbstime {
                 guard process.cpuTicks >= old.cpuTicks else { continue }
                 time = process.cpuTicks - old.cpuTicks
             } else {
@@ -92,16 +117,10 @@ struct AppCPUSampler: Sendable {
                 time = process.cpuTicks
             }
             hasMeasuredProcess = true
-            guard time > 0,
-                  let owner = RunningApp.owner(pid: process.pid, executable: process.path, among: apps) else { continue }
-            totals[owner.path] = (owner.name, (totals[owner.path]?.time ?? 0) + time)
+            ranking.add(time, for: process.identity)
         }
         guard hasMeasuredProcess else { return nil }
-        return totals.sorted { lhs, rhs in
-            if lhs.value.time != rhs.value.time { return lhs.value.time > rhs.value.time }
-            if lhs.value.name != rhs.value.name { return lhs.value.name < rhs.value.name }
-            return lhs.key < rhs.key
-        }.prefix(5).map { AppCPUUsage(name: $0.value.name, percentage: 100 * Double($0.value.time) / elapsed) }
+        return ranking.topApps().map { AppCPUUsage(name: $0.name, percentage: 100 * Double($0.amount) / elapsed) }
     }
 }
 
@@ -142,17 +161,11 @@ struct RAMMonitor {
 
 
     static func topApps(processes: [ProcessFootprint], apps: [RunningApp]) -> [AppFootprint] {
-        var totals: [String: AppFootprint] = [:]
-        for process in processes where process.bytes > 0 {
-            guard let owner = RunningApp.owner(pid: process.pid, executable: process.path, among: apps) else { continue }
-            totals[owner.path] = AppFootprint(name: owner.name, bytes: (totals[owner.path]?.bytes ?? 0) + process.bytes)
+        var ranking = AppUsageRanking(apps: apps)
+        for process in processes {
+            ranking.add(process.bytes, for: process.identity)
         }
-        let sorted = totals.sorted { lhs, rhs in
-            if lhs.value.bytes != rhs.value.bytes { return lhs.value.bytes > rhs.value.bytes }
-            if lhs.value.name != rhs.value.name { return lhs.value.name < rhs.value.name }
-            return lhs.key < rhs.key
-        }
-        return sorted.prefix(5).map(\.value)
+        return ranking.topApps().map { AppFootprint(name: $0.name, bytes: $0.amount) }
     }
 
     mutating func refreshAfterWake() {

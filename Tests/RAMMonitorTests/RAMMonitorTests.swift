@@ -34,6 +34,7 @@ struct RAMMonitorTests {
         testLogicalCPUUsage()
         testRAMDetails()
         testAppCPUUsage()
+        await testTopAppsRankIndependentlyWithTheSameCutoff()
         await testDismissalCancelsTopAppsSampling()
         await testReopeningStartsFreshTopAppsSampling()
         await testWakingStartsFreshTopAppsSampling()
@@ -41,7 +42,7 @@ struct RAMMonitorTests {
     }
 
     static func testRAMDetails() {
-        let apps = (1...6).map { RunningApp(pid: Int32($0), name: "App \($0)", path: "/Applications/App\($0).app") }
+        let apps = (1...6).map { RunningApp(pid: Int32($0), name: "App \($0)", bundlePath: "/Applications/App\($0).app") }
         var monitor = RAMMonitor(sampleCPU: { nil }, sampleRAM: {
             RAMBreakdown(app: 400, wired: 200, compressed: 100, installed: 1_000)
         }) { _ in }
@@ -49,22 +50,29 @@ struct RAMMonitorTests {
         precondition(monitor.ramText == "70%")
 
         precondition(monitor.ramBreakdown?.app == 400 && monitor.ramBreakdown?.wired == 200 && monitor.ramBreakdown?.compressed == 100)
-        let processes = apps.map { ProcessFootprint(pid: $0.pid, path: "\($0.path)/Contents/MacOS/App", bytes: UInt64($0.pid) * 10) } + [
-            ProcessFootprint(pid: 10, path: "/Applications/App1.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper", bytes: 80),
-            ProcessFootprint(pid: 11, path: "/Applications/App1.app.unrelated/Helper", bytes: 9_000),
-            ProcessFootprint(pid: 12, path: "/usr/libexec/daemon", bytes: 8_000),
+        let helperBundle = "/Applications/App1.app/Contents/Frameworks/Helper.app"
+        let helperExecutable = helperBundle + "/Contents/MacOS/Helper"
+        let processes = apps.map { app in
+            let identity = ProcessIdentity(pid: app.pid, executablePath: app.bundlePath + "/Contents/MacOS/App")
+            return ProcessFootprint(identity: identity, bytes: UInt64(app.pid) * 10)
+        } + [
+            ProcessFootprint(identity: ProcessIdentity(pid: 10, executablePath: helperExecutable), bytes: 80),
+            ProcessFootprint(identity: ProcessIdentity(pid: 11, executablePath: "/Applications/App1.app.unrelated/Helper"), bytes: 9_000),
+            ProcessFootprint(identity: ProcessIdentity(pid: 12, executablePath: "/usr/libexec/daemon"), bytes: 8_000),
         ]
-        let helper = RunningApp(pid: 10, name: "Helper", path: "/Applications/App1.app/Contents/Frameworks/Helper.app",
-                                executable: processes[6].path)
+        let helper = RunningApp(pid: 10, name: "Helper", bundlePath: helperBundle, executablePath: helperExecutable)
         let ranking = RAMMonitor.topApps(processes: processes, apps: apps + [helper])
         precondition(ranking.map(\.name) == ["App 1", "App 6", "App 5", "App 4", "App 3"])
         precondition(ranking.map(\.bytes) == [90, 60, 50, 40, 30])
-        let nested = RunningApp(pid: 13, name: "Nested App", path: helper.path, executable: processes[6].path, isRegular: true)
-        let relocated = RunningApp(pid: 14, name: "Relocated App", path: "/Applications/Alias.app", executable: "/Volumes/Apps/Real.app/Contents/MacOS/Real")
+        let nested = RunningApp(pid: 13, name: "Nested App", bundlePath: helperBundle,
+                                executablePath: helperExecutable, isRegular: true)
+        let relocatedExecutable = "/Volumes/Apps/Real.app/Contents/MacOS/Real"
+        let relocated = RunningApp(pid: 14, name: "Relocated App", bundlePath: "/Applications/Alias.app",
+                                   executablePath: relocatedExecutable)
         let knownProcesses = [
-            ProcessFootprint(pid: 13, path: processes[6].path, bytes: 20),
-            ProcessFootprint(pid: 14, path: "/Volumes/Apps/Real.app/Contents/MacOS/Real", bytes: 10),
-            ProcessFootprint(pid: 14, path: "/usr/libexec/unrelated", bytes: 1_000),
+            ProcessFootprint(identity: ProcessIdentity(pid: 13, executablePath: helperExecutable), bytes: 20),
+            ProcessFootprint(identity: ProcessIdentity(pid: 14, executablePath: relocatedExecutable), bytes: 10),
+            ProcessFootprint(identity: ProcessIdentity(pid: 14, executablePath: "/usr/libexec/unrelated"), bytes: 1_000),
         ]
         let knownRanking = RAMMonitor.topApps(processes: knownProcesses, apps: apps + [nested, relocated])
         precondition(knownRanking.map(\.name) == ["Nested App", "Relocated App"])
@@ -73,14 +81,17 @@ struct RAMMonitorTests {
     }
 
     static func testAppCPUUsage() {
-        let apps = (1...6).map { RunningApp(pid: Int32($0), name: "App \($0)", path: "/Apps/\($0).app", isRegular: true) }
+        let apps = (1...6).map { RunningApp(pid: Int32($0), name: "App \($0)", bundlePath: "/Apps/\($0).app", isRegular: true) }
         let helperPath = "/Apps/1.app/Helpers/Worker.app"
-        let helper = RunningApp(pid: 10, name: "Worker", path: helperPath, executable: helperPath + "/worker")
+        let helper = RunningApp(pid: 10, name: "Worker", bundlePath: helperPath, executablePath: helperPath + "/worker")
         func sample(_ step: UInt64, reused: Bool = false) -> [ProcessCPUTime] {
-            apps.map { ProcessCPUTime(pid: $0.pid, path: $0.path + "/binary", startAbstime: 1, cpuTicks: UInt64($0.pid) * step * 100) } + [
-                ProcessCPUTime(pid: 10, path: helperPath + "/worker", startAbstime: 1, cpuTicks: step * 1_400),
-                ProcessCPUTime(pid: 11, path: "/Apps/2.app/worker", startAbstime: reused ? 2 : 1, cpuTicks: reused ? 9_000 : 10),
-                ProcessCPUTime(pid: 12, path: "/usr/libexec/daemon", startAbstime: 1, cpuTicks: step * 8_000),
+            apps.map { app in
+                let identity = ProcessIdentity(pid: app.pid, executablePath: app.bundlePath + "/binary")
+                return ProcessCPUTime(identity: identity, startAbstime: 1, cpuTicks: UInt64(app.pid) * step * 100)
+            } + [
+                ProcessCPUTime(identity: ProcessIdentity(pid: 10, executablePath: helperPath + "/worker"), startAbstime: 1, cpuTicks: step * 1_400),
+                ProcessCPUTime(identity: ProcessIdentity(pid: 11, executablePath: "/Apps/2.app/worker"), startAbstime: reused ? 2 : 1, cpuTicks: reused ? 9_000 : 10),
+                ProcessCPUTime(identity: ProcessIdentity(pid: 12, executablePath: "/usr/libexec/daemon"), startAbstime: 1, cpuTicks: step * 8_000),
             ]
         }
         var sampler = AppCPUSampler()
@@ -105,11 +116,11 @@ struct RAMMonitorTests {
     }
 
     static func testAppCPULaunchSpike() {
-        let steady = RunningApp(pid: 1, name: "Steady", path: "/Apps/Steady.app", isRegular: true)
-        let launch = RunningApp(pid: 2, name: "Launch", path: "/Apps/Launch.app", isRegular: true)
-        let before = ProcessCPUTime(pid: 1, path: steady.path + "/binary", startAbstime: 100, cpuTicks: 400)
-        let after = ProcessCPUTime(pid: 1, path: before.path, startAbstime: 100, cpuTicks: 410)
-        let spike = ProcessCPUTime(pid: 2, path: launch.path + "/binary", startAbstime: 1_050, cpuTicks: 900)
+        let steady = RunningApp(pid: 1, name: "Steady", bundlePath: "/Apps/Steady.app", isRegular: true)
+        let launch = RunningApp(pid: 2, name: "Launch", bundlePath: "/Apps/Launch.app", isRegular: true)
+        let before = ProcessCPUTime(identity: ProcessIdentity(pid: 1, executablePath: steady.bundlePath + "/binary"), startAbstime: 100, cpuTicks: 400)
+        let after = ProcessCPUTime(identity: before.identity, startAbstime: 100, cpuTicks: 410)
+        let spike = ProcessCPUTime(identity: ProcessIdentity(pid: 2, executablePath: launch.bundlePath + "/binary"), startAbstime: 1_050, cpuTicks: 900)
         var sampler = AppCPUSampler()
 
         precondition(sampler.sample([before], at: 1_000, apps: [steady]) == nil)
@@ -119,12 +130,12 @@ struct RAMMonitorTests {
     }
 
     static func testAppCPUHelperLaunch() {
-        let app = RunningApp(pid: 1, name: "Owner", path: "/Apps/Owner.app", isRegular: true)
-        let helperPath = app.path + "/Helpers/Worker.app"
-        let helper = RunningApp(pid: 2, name: "Worker", path: helperPath, executable: helperPath + "/worker")
-        let before = ProcessCPUTime(pid: 1, path: app.path + "/binary", startAbstime: 100, cpuTicks: 500)
-        let after = ProcessCPUTime(pid: 1, path: before.path, startAbstime: 100, cpuTicks: 1_100)
-        let worker = ProcessCPUTime(pid: 2, path: helperPath + "/worker", startAbstime: 1_200, cpuTicks: 700)
+        let app = RunningApp(pid: 1, name: "Owner", bundlePath: "/Apps/Owner.app", isRegular: true)
+        let helperPath = app.bundlePath + "/Helpers/Worker.app"
+        let helper = RunningApp(pid: 2, name: "Worker", bundlePath: helperPath, executablePath: helperPath + "/worker")
+        let before = ProcessCPUTime(identity: ProcessIdentity(pid: 1, executablePath: app.bundlePath + "/binary"), startAbstime: 100, cpuTicks: 500)
+        let after = ProcessCPUTime(identity: before.identity, startAbstime: 100, cpuTicks: 1_100)
+        let worker = ProcessCPUTime(identity: ProcessIdentity(pid: 2, executablePath: helperPath + "/worker"), startAbstime: 1_200, cpuTicks: 700)
         var sampler = AppCPUSampler()
 
         precondition(sampler.sample([before], at: 1_000, apps: [app]) == nil)
@@ -134,12 +145,12 @@ struct RAMMonitorTests {
     }
 
     static func testAppCPUPIDReuse() {
-        let app = RunningApp(pid: 1, name: "App", path: "/Apps/App.app", isRegular: true)
-        let binary = app.path + "/binary"
+        let app = RunningApp(pid: 1, name: "App", bundlePath: "/Apps/App.app", isRegular: true)
+        let identity = ProcessIdentity(pid: app.pid, executablePath: app.bundlePath + "/binary")
         for oldTicks: UInt64 in [100, 800] {
-            let old = ProcessCPUTime(pid: 1, path: binary, startAbstime: 100, cpuTicks: oldTicks)
-            let replacement = ProcessCPUTime(pid: 1, path: binary, startAbstime: 1_100, cpuTicks: 400)
-            let next = ProcessCPUTime(pid: 1, path: binary, startAbstime: 1_100, cpuTicks: 450)
+            let old = ProcessCPUTime(identity: identity, startAbstime: 100, cpuTicks: oldTicks)
+            let replacement = ProcessCPUTime(identity: identity, startAbstime: 1_100, cpuTicks: 400)
+            let next = ProcessCPUTime(identity: identity, startAbstime: 1_100, cpuTicks: 450)
             var sampler = AppCPUSampler()
 
             precondition(sampler.sample([old], at: 1_000, apps: [app]) == nil)
@@ -150,9 +161,9 @@ struct RAMMonitorTests {
     }
 
     static func testAppCPULaunchBoundaries() {
-        let app = RunningApp(pid: 1, name: "App", path: "/Apps/App.app", isRegular: true)
+        let app = RunningApp(pid: 1, name: "App", bundlePath: "/Apps/App.app", isRegular: true)
         func process(start: UInt64, ticks: UInt64) -> ProcessCPUTime {
-            ProcessCPUTime(pid: app.pid, path: app.path + "/binary", startAbstime: start, cpuTicks: ticks)
+            ProcessCPUTime(identity: ProcessIdentity(pid: app.pid, executablePath: app.bundlePath + "/binary"), startAbstime: start, cpuTicks: ticks)
         }
         let cases: [(start: UInt64, ticks: UInt64, expected: [Double]?)] = [
             (0, 100, nil), (999, 100, nil), (1_000, 100, nil), (1_001, 100, [10]), (2_000, 0, []),
