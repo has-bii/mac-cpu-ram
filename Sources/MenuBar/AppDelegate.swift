@@ -5,10 +5,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private let tabs = NSTabView()
+    private let tabSelector = UsageTabSelector(frame: .zero)
     private let cpuValue = NSTextField(labelWithString: "—")
     private let ramValue = NSTextField(labelWithString: "—")
     private let quitMenu = NSMenu()
     private var clickMonitors: [Any] = []
+    private var appearanceObservation: NSKeyValueObservation?
     private var timer: Timer?
     private var detailsTimer: Timer?
     private let cpuDetails = CPUDetailsView()
@@ -44,45 +46,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func configurePopover() {
         let size = NSSize(width: 300, height: 438)
-        tabs.frame = NSRect(origin: .zero, size: size)
-        for (name, value) in [("CPU", cpuValue), ("RAM", ramValue)] {
+        let surface = UsagePopoverSurface(frame: NSRect(origin: .zero, size: size))
+        tabs.tabViewType = .noTabsNoBorder
+        tabs.drawsBackground = false
+        tabs.translatesAutoresizingMaskIntoConstraints = false
+
+        tabSelector.segmentCount = 2
+        tabSelector.trackingMode = .selectOne
+        tabSelector.target = self
+        tabSelector.action = #selector(tabChanged(_:))
+        tabSelector.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(tabSelector)
+        surface.addSubview(tabs)
+        NSLayoutConstraint.activate([
+            tabSelector.topAnchor.constraint(equalTo: surface.topAnchor, constant: 14),
+            tabSelector.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
+            tabSelector.widthAnchor.constraint(equalToConstant: 124),
+            tabSelector.heightAnchor.constraint(equalToConstant: 28),
+            tabs.topAnchor.constraint(equalTo: tabSelector.bottomAnchor, constant: 2),
+            tabs.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            tabs.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            tabs.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+        ])
+        for (index, (name, value)) in [("CPU", cpuValue), ("RAM", ramValue)].enumerated() {
+            tabSelector.setLabel(name, forSegment: index)
+            tabSelector.setWidth(60, forSegment: index)
             let tab = NSTabViewItem(identifier: name)
             tab.label = name
             let caption = NSTextField(labelWithString: "Overall \(name) Usage")
             caption.textColor = .secondaryLabelColor
             value.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
-            let stack = NSStackView(views: [caption, value])
-            stack.orientation = .vertical
-            stack.alignment = .centerX
-            stack.translatesAutoresizingMaskIntoConstraints = false
             let content = NSView()
-            content.addSubview(stack)
-            stack.centerXAnchor.constraint(equalTo: content.centerXAnchor).isActive = true
             if name == "CPU" {
-                stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20).isActive = true
-                caption.font = .systemFont(ofSize: 12, weight: .medium)
-                value.font = .monospacedDigitSystemFont(ofSize: 46, weight: .bold)
-                stack.spacing = 2
-                cpuDetails.translatesAutoresizingMaskIntoConstraints = false
-                content.addSubview(cpuDetails)
+                caption.font = UsagePopoverStyle.font(12, .medium)
+                caption.textColor = UsagePopoverStyle.secondaryText
+                value.font = UsagePopoverStyle.font(47, .bold)
+                for view in [caption, value, cpuDetails] {
+                    view.translatesAutoresizingMaskIntoConstraints = false
+                    content.addSubview(view)
+                }
                 NSLayoutConstraint.activate([
-                    cpuDetails.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 15),
-                    cpuDetails.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
-                    cpuDetails.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
+                    caption.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+                    caption.topAnchor.constraint(equalTo: content.topAnchor, constant: 13),
+                    value.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+                    value.topAnchor.constraint(equalTo: content.topAnchor, constant: 25),
+                    cpuDetails.topAnchor.constraint(equalTo: content.topAnchor, constant: 96),
+                    cpuDetails.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
+                    cpuDetails.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
                 ])
             } else {
-                stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 8).isActive = true
+                let stack = NSStackView(views: [caption, value])
+                stack.orientation = .vertical
+                stack.alignment = .centerX
+                stack.translatesAutoresizingMaskIntoConstraints = false
+                content.addSubview(stack)
+                NSLayoutConstraint.activate([
+                    stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+                    stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
+                ])
                 configureRAMDetails(in: content, below: stack)
             }
             tab.view = content
             tabs.addTabViewItem(tab)
         }
         let controller = NSViewController()
-        controller.view = tabs
+        controller.view = surface
         popover.contentViewController = controller
         popover.contentSize = size
         popover.behavior = .applicationDefined
         popover.delegate = self
+        // The status item can have a different appearance from the app.
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] app, _ in
+            MainActor.assumeIsolated { self?.popover.appearance = app.effectiveAppearance }
+        }
+    }
+
+    @objc private func tabChanged(_ sender: NSSegmentedControl) {
+        tabs.selectTabViewItem(at: sender.selectedSegment)
+        sender.needsDisplay = true
     }
 
     private func configureRAMDetails(in content: NSView, below summary: NSView) {
@@ -93,8 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         content.addSubview(ramDetails)
         NSLayoutConstraint.activate([
             ramDetails.topAnchor.constraint(equalTo: summary.bottomAnchor, constant: 6),
-            ramDetails.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            ramDetails.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            ramDetails.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
+            ramDetails.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
         ])
         addRAMHeading("RAM Breakdown")
         let categories: [(String, KeyPath<RAMBreakdown, UInt64>)] = [
@@ -194,12 +235,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         } else if popover.isShown {
             popover.close()
         } else {
-            tabs.selectTabViewItem(withIdentifier: "CPU")
+            tabSelector.selectedSegment = 0
+            tabChanged(tabSelector)
             updatePopoverValues()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             if popover.isShown {
-                // AppKit can retain the keyboard focus ring on the previously selected tab.
-                tabs.window?.makeFirstResponder(nil)
                 watchOutsideClicks(relativeTo: button)
             }
         }
@@ -239,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updatePopoverValues() {
         cpuValue.stringValue = monitor.cpuText
-        cpuValue.textColor = monitor.cpuBreakdown == nil ? .secondaryLabelColor : .labelColor
+        cpuValue.textColor = monitor.cpuBreakdown == nil ? UsagePopoverStyle.secondaryText : UsagePopoverStyle.text
         cpuDetails.renderBreakdown(monitor.cpuBreakdown)
         ramValue.stringValue = monitor.ramText
         for (label, bytes) in ramBreakdownValues {
