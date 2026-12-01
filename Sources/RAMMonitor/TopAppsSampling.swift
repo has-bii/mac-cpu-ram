@@ -27,13 +27,12 @@ final class TopAppsSampling {
     }
 
     @discardableResult
-    func refresh(apps: @autoclosure () -> [RunningApp]) -> Task<Void, Never>? {
+    func refresh(apps: @escaping @MainActor @Sendable () -> [RunningApp]) -> Task<Void, Never>? {
         guard pending == nil, let sampler else { return nil }
         let generation = generation
-        let apps = apps()
         let task = Task.detached(priority: .utility) { [weak self, collect] in
             let sample = await collect()
-            guard !Task.isCancelled else {
+            guard let apps = await self?.snapshotApps(apps, generation: generation), !Task.isCancelled else {
                 await self?.finish(nil, generation: generation)
                 return
             }
@@ -44,6 +43,11 @@ final class TopAppsSampling {
         }
         pending = task
         return task
+    }
+
+    private func snapshotApps(_ apps: @MainActor () -> [RunningApp], generation: Int) -> [RunningApp]? {
+        guard generation == self.generation, !Task.isCancelled else { return nil }
+        return apps()
     }
 
     private func finish(_ result: (sampler: AppCPUSampler, rankings: Rankings)?, generation: Int) {

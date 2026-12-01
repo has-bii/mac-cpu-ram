@@ -24,7 +24,7 @@ struct RAMBreakdown {
     }
 }
 
-struct ProcessIdentity: Sendable {
+struct ProcessAttributionKey: Sendable {
     let pid: Int32
     let executablePath: String
 }
@@ -36,7 +36,7 @@ struct RunningApp: Sendable {
     var executablePath: String? = nil
     var isRegular = false
 
-    static func owner(of process: ProcessIdentity, among apps: [RunningApp]) -> RunningApp? {
+    static func owner(of process: ProcessAttributionKey, among apps: [RunningApp]) -> RunningApp? {
         let direct = apps.first { $0.pid == process.pid && $0.executablePath == process.executablePath }
         if let direct, direct.isRegular { return direct }
         let enclosing = apps.filter { process.executablePath.hasPrefix($0.bundlePath + "/") }
@@ -55,7 +55,7 @@ private struct AppUsageRanking {
         self.apps = apps
     }
 
-    mutating func add(_ amount: UInt64, for process: ProcessIdentity) {
+    mutating func add(_ amount: UInt64, for process: ProcessAttributionKey) {
         guard amount > 0, let owner = RunningApp.owner(of: process, among: apps) else { return }
         totals[owner.bundlePath] = (owner.name, (totals[owner.bundlePath]?.amount ?? 0) + amount)
     }
@@ -70,7 +70,7 @@ private struct AppUsageRanking {
 }
 
 struct ProcessFootprint: Sendable {
-    let identity: ProcessIdentity
+    let attributionKey: ProcessAttributionKey
     let bytes: UInt64
 }
 
@@ -80,7 +80,7 @@ struct AppFootprint: Sendable {
 }
 
 struct ProcessCPUTime: Sendable {
-    let identity: ProcessIdentity
+    let attributionKey: ProcessAttributionKey
     let startAbstime: UInt64
     let cpuTicks: UInt64
 }
@@ -99,9 +99,9 @@ struct AppCPUSampler: Sendable {
     mutating func sample(_ processes: [ProcessCPUTime]?, at uptime: UInt64, apps: [RunningApp]) -> [AppCPUUsage]? {
         let previous = baseline
         baseline = processes.map { processes in
-            // A scan can observe launches after its timestamp; leave those for the next interval.
+            // Ignore unknown starts and any starts inconsistent with the sample cutoff.
             let started = processes.lazy.filter { $0.startAbstime > 0 && $0.startAbstime <= uptime }
-            return (uptime, Dictionary(started.map { ($0.identity.pid, $0) }, uniquingKeysWith: { _, last in last }))
+            return (uptime, Dictionary(started.map { ($0.attributionKey.pid, $0) }, uniquingKeysWith: { _, last in last }))
         }
         guard let baseline, let previous, uptime > previous.uptime else { return nil }
         let elapsed = Double(uptime - previous.uptime)
@@ -109,7 +109,7 @@ struct AppCPUSampler: Sendable {
         var hasMeasuredProcess = false
         for process in baseline.processes.values {
             let time: UInt64
-            if let old = previous.processes[process.identity.pid], old.startAbstime == process.startAbstime {
+            if let old = previous.processes[process.attributionKey.pid], old.startAbstime == process.startAbstime {
                 guard process.cpuTicks >= old.cpuTicks else { continue }
                 time = process.cpuTicks - old.cpuTicks
             } else {
@@ -117,7 +117,7 @@ struct AppCPUSampler: Sendable {
                 time = process.cpuTicks
             }
             hasMeasuredProcess = true
-            ranking.add(time, for: process.identity)
+            ranking.add(time, for: process.attributionKey)
         }
         guard hasMeasuredProcess else { return nil }
         return ranking.topApps().map { AppCPUUsage(name: $0.name, percentage: 100 * Double($0.amount) / elapsed) }
@@ -163,7 +163,7 @@ struct RAMMonitor {
     static func topApps(processes: [ProcessFootprint], apps: [RunningApp]) -> [AppFootprint] {
         var ranking = AppUsageRanking(apps: apps)
         for process in processes {
-            ranking.add(process.bytes, for: process.identity)
+            ranking.add(process.bytes, for: process.attributionKey)
         }
         return ranking.topApps().map { AppFootprint(name: $0.name, bytes: $0.amount) }
     }

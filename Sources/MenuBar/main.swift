@@ -31,6 +31,27 @@ func sampleRAM() -> RAMBreakdown? {
     )
 }
 
+private func readProcessUsage(_ pid: pid_t) -> rusage_info_v2? {
+    var usage = rusage_info_v2()
+    let status = withUnsafeMutableBytes(of: &usage) {
+        proc_pid_rusage(pid, RUSAGE_INFO_V2, $0.baseAddress?.assumingMemoryBound(to: rusage_info_t?.self))
+    }
+    return status == 0 ? usage : nil
+}
+
+private struct ProcessWallStart: Equatable {
+    let seconds: UInt64
+    let microseconds: UInt64
+}
+
+private func readProcessWallStart(_ pid: pid_t) -> ProcessWallStart? {
+    var info = proc_bsdinfo()
+    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+          info.pbi_start_tvsec != 0 || info.pbi_start_tvusec != 0 else { return nil }
+    return ProcessWallStart(seconds: info.pbi_start_tvsec, microseconds: info.pbi_start_tvusec)
+}
+
 func sampleProcesses() -> (footprints: [ProcessFootprint], cpuTimes: [ProcessCPUTime])? {
     let estimated = proc_listallpids(nil, 0)
     guard estimated > 0 else { return nil }
@@ -43,19 +64,21 @@ func sampleProcesses() -> (footprints: [ProcessFootprint], cpuTimes: [ProcessCPU
     var cpuTimes: [ProcessCPUTime] = []
     for pid in pids.prefix(Int(count)) where pid > 0 {
         if Task.isCancelled { return nil }
+        // Bracket the path lookup so a recycled PID cannot pair an old path with new counters.
+        guard let start = readProcessUsage(pid)?.ri_proc_start_abstime else { continue }
+        let wallStart = start == 0 ? readProcessWallStart(pid) : nil
         let capacity = UInt32(pathBytes.count)
         let length = pathBytes.withUnsafeMutableBytes { proc_pidpath(pid, $0.baseAddress, capacity) }
-        guard length > 0 else { continue }
-        let executablePath = String(decoding: pathBytes.prefix(Int(length)), as: UTF8.self)
-        let identity = ProcessIdentity(pid: pid, executablePath: executablePath)
-        var usage = rusage_info_v2()
-        let status = withUnsafeMutableBytes(of: &usage) {
-            proc_pid_rusage(pid, RUSAGE_INFO_V2, $0.baseAddress?.assumingMemoryBound(to: rusage_info_t?.self))
+        guard length > 0, let usage = readProcessUsage(pid), usage.ri_proc_start_abstime == start else { continue }
+        // A verified wall-clock start can keep RAM attribution, but cannot date CPU ticks.
+        if start == 0 {
+            guard let wallStart, wallStart == readProcessWallStart(pid) else { continue }
         }
-        guard status == 0 else { continue }
-        footprints.append(ProcessFootprint(identity: identity, bytes: usage.ri_phys_footprint))
-        if usage.ri_proc_start_abstime != 0 {
-            cpuTimes.append(ProcessCPUTime(identity: identity, startAbstime: usage.ri_proc_start_abstime,
+        let executablePath = String(decoding: pathBytes.prefix(Int(length)), as: UTF8.self)
+        let attributionKey = ProcessAttributionKey(pid: pid, executablePath: executablePath)
+        footprints.append(ProcessFootprint(attributionKey: attributionKey, bytes: usage.ri_phys_footprint))
+        if start != 0 {
+            cpuTimes.append(ProcessCPUTime(attributionKey: attributionKey, startAbstime: start,
                                            cpuTicks: usage.ri_user_time + usage.ri_system_time))
         }
     }
@@ -128,8 +151,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var ramBreakdownValues: [(label: NSTextField, bytes: KeyPath<RAMBreakdown, UInt64>)] = []
     private let cpuApps = NSStackView()
     private lazy var topAppsSampling = TopAppsSampling(collect: {
-        // proc_pid_rusage CPU counters and Mach uptime use the same tick units.
-        (mach_absolute_time(), sampleProcesses())
+        let processes = sampleProcesses()
+        // Close the interval after reading counters, in the same Mach ticks as rusage.
+        return (mach_absolute_time(), processes)
     }) { [weak self] rankings in
         self?.renderTopApps(cpu: rankings.cpu, ram: rankings.ram)
     }
@@ -332,35 +356,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func refreshTopApps() {
-        topAppsSampling.refresh(apps: NSWorkspace.shared.runningApplications.compactMap { app -> RunningApp? in
-            guard let url = app.bundleURL, url.pathExtension.lowercased() == "app", let name = app.localizedName else { return nil }
-            return RunningApp(pid: app.processIdentifier, name: name, bundlePath: url.path,
-                              executablePath: app.executableURL?.path, isRegular: app.activationPolicy == .regular)
-        })
-    }
-
-    private func renderTopApps(cpu: [AppCPUUsage]?, ram: [AppFootprint]?) {
-        renderCPUApps(cpu)
-        ramApps.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        if let ram, !ram.isEmpty {
-            for app in ram {
-                addUsageRow(app.name, Self.formatBytes(app.bytes), to: ramApps)
+        topAppsSampling.refresh {
+            NSWorkspace.shared.runningApplications.compactMap { app -> RunningApp? in
+                guard let url = app.bundleURL, url.pathExtension.lowercased() == "app", let name = app.localizedName else { return nil }
+                return RunningApp(pid: app.processIdentifier, name: name, bundlePath: url.path,
+                                  executablePath: app.executableURL?.path, isRegular: app.activationPolicy == .regular)
             }
-        } else {
-            ramApps.addArrangedSubview(NSTextField(labelWithString: ram == nil ? "Sampling…" : "No app footprints available"))
         }
     }
 
-    private func renderCPUApps(_ ranking: [AppCPUUsage]?) {
-        cpuApps.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        if let ranking, !ranking.isEmpty {
-            for app in ranking {
-                addUsageRow(app.name, "\(Int(app.percentage.rounded()))%", to: cpuApps)
+    private func renderTopApps(cpu: [AppCPUUsage]?, ram: [AppFootprint]?) {
+        renderAppRows(cpu?.map { ($0.name, "\(Int($0.percentage.rounded()))%") },
+                      in: cpuApps, emptyMessage: "No active apps", placeholderColor: .secondaryLabelColor)
+        renderAppRows(ram?.map { ($0.name, Self.formatBytes($0.bytes)) },
+                      in: ramApps, emptyMessage: "No app footprints available")
+    }
+
+    private func renderAppRows(_ rows: [(name: String, value: String)]?, in stack: NSStackView,
+                               emptyMessage: String, placeholderColor: NSColor? = nil) {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if let rows, !rows.isEmpty {
+            for row in rows {
+                addUsageRow(row.name, row.value, to: stack)
             }
         } else {
-            let label = NSTextField(labelWithString: ranking == nil ? "Sampling…" : "No active apps")
-            label.textColor = .secondaryLabelColor
-            cpuApps.addArrangedSubview(label)
+            let label = NSTextField(labelWithString: rows == nil ? "Sampling…" : emptyMessage)
+            if let placeholderColor { label.textColor = placeholderColor }
+            stack.addArrangedSubview(label)
         }
     }
 
