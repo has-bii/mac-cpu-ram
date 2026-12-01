@@ -42,7 +42,7 @@ struct RunningApp: Sendable {
     }
 }
 
-struct ProcessFootprint {
+struct ProcessFootprint: Sendable {
     let pid: Int32
     let path: String
     let bytes: UInt64
@@ -60,12 +60,12 @@ struct ProcessCPUTime: Sendable {
     let cpuTicks: UInt64
 }
 
-struct AppCPUUsage {
+struct AppCPUUsage: Sendable {
     let name: String
     let percentage: Double
 }
 
-struct AppCPUSampler {
+struct AppCPUSampler: Sendable {
     private var baseline: (uptime: UInt64, processes: [Int32: ProcessCPUTime])?
 
     mutating func reset() { baseline = nil }

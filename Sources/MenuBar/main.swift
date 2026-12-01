@@ -126,8 +126,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let ramApps = NSStackView()
     private var ramBreakdownValues: [(label: NSTextField, bytes: KeyPath<RAMBreakdown, UInt64>)] = []
     private let cpuApps = NSStackView()
-    private var cpuSampler = AppCPUSampler()
-    private var processTask: Task<Void, Never>?
+    private lazy var topAppsSampling = TopAppsSampling(collect: {
+        // proc_pid_rusage CPU counters and Mach uptime use the same tick units.
+        (mach_absolute_time(), sampleProcesses())
+    }) { [weak self] rankings in
+        self?.renderTopApps(cpu: rankings.cpu, ram: rankings.ram)
+    }
     private var logicalValues: [(bar: NSProgressIndicator, label: NSTextField)] = []
     private lazy var monitor = RAMMonitor(sampleCPU: sampleCPU, sampleRAM: sampleRAM, sampleLogicalCPUs: sampleLogicalCPUs) { [weak self] text in
         self?.item.button?.title = text
@@ -326,37 +330,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return amount
     }
 
-    private func refreshProcessDetails(reset: Bool = false) {
-
-        if reset || ramApps.arrangedSubviews.isEmpty {
-            ramApps.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            ramApps.addArrangedSubview(NSTextField(labelWithString: "Sampling…"))
-            renderCPUApps(nil)
-        }
-        guard processTask == nil else { return }
-        let apps = NSWorkspace.shared.runningApplications.compactMap { app -> RunningApp? in
+    private func refreshTopApps() {
+        topAppsSampling.refresh(apps: NSWorkspace.shared.runningApplications.compactMap { app -> RunningApp? in
             guard let url = app.bundleURL, url.pathExtension.lowercased() == "app", let name = app.localizedName else { return nil }
             return RunningApp(pid: app.processIdentifier, name: name, path: url.path,
                               executable: app.executableURL?.path, isRegular: app.activationPolicy == .regular)
-        }
-        processTask = Task.detached(priority: .utility) { [weak self] in
-            // proc_pid_rusage CPU counters and Mach uptime use the same tick units.
-            let uptime = mach_absolute_time()
-            let processes = sampleProcesses()
-            let ranking = RAMMonitor.topApps(processes: processes?.footprints ?? [], apps: apps)
-            let cpuTimes = processes?.cpuTimes
-            await MainActor.run { [weak self] in
-                guard !Task.isCancelled, let self else { return }
-                processTask = nil
-                renderCPUApps(cpuSampler.sample(cpuTimes, at: uptime, apps: apps))
-                ramApps.arrangedSubviews.forEach { $0.removeFromSuperview() }
-                if ranking.isEmpty {
-                    ramApps.addArrangedSubview(NSTextField(labelWithString: "No app footprints available"))
-                }
-                for app in ranking {
-                    addUsageRow(app.name, Self.formatBytes(app.bytes), to: ramApps)
-                }
+        })
+    }
+
+    private func renderTopApps(cpu: [AppCPUUsage]?, ram: [AppFootprint]?) {
+        renderCPUApps(cpu)
+        ramApps.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if let ram, !ram.isEmpty {
+            for app in ram {
+                addUsageRow(app.name, Self.formatBytes(app.bytes), to: ramApps)
             }
+        } else {
+            ramApps.addArrangedSubview(NSTextField(labelWithString: ram == nil ? "Sampling…" : "No app footprints available"))
         }
     }
 
@@ -377,10 +367,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
     }
 
-    private func stopProcessSampling() {
-        processTask?.cancel()
-        processTask = nil
-        cpuSampler.reset()
+    private func stopDetailsSampling() {
+        detailsTimer?.invalidate()
+        detailsTimer = nil
+        topAppsSampling.stop()
     }
 
     private func restartDetailsTimer() {
@@ -388,18 +378,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         monitor.refreshLogicalCPUs(reset: true)
         updateLogicalCPUDetails()
         logicalScroll.documentView?.scroll(.zero)
-        stopProcessSampling()
-        refreshProcessDetails(reset: true)
+        topAppsSampling.start()
+        renderTopApps(cpu: nil, ram: nil)
+        refreshTopApps()
         let timer = Timer(timeInterval: 5, target: self, selector: #selector(refreshDetails(_:)), userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
         detailsTimer = timer
     }
 
     @objc private func refreshDetails(_ timer: Timer) {
-        guard popover.isShown else { return }
+        guard detailsTimer === timer, popover.isShown else { return }
         monitor.refreshLogicalCPUs()
         updateLogicalCPUDetails()
-        refreshProcessDetails()
+        refreshTopApps()
     }
 
     @objc private func readoutClicked(_ button: NSStatusBarButton) {
@@ -447,9 +438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverWillClose(_ notification: Notification) {
-        detailsTimer?.invalidate()
-        detailsTimer = nil
-        stopProcessSampling()
+        stopDetailsSampling()
         clickMonitors.forEach(NSEvent.removeMonitor)
         clickMonitors.removeAll()
     }
@@ -484,8 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func willSleep(_ notification: Notification) {
         // Disarm the timer before sleep so an overdue tick cannot beat the wake notification.
         timer?.invalidate()
-        detailsTimer?.invalidate()
-        stopProcessSampling()
+        stopDetailsSampling()
     }
 
     @objc private func didWake(_ notification: Notification) {
