@@ -1,0 +1,11 @@
+{
+  "lsp": {
+    "sourcekit-lsp": {
+      "initialization_options": {
+        "compilationDatabase": {
+          "searchPaths": [".build"]
+        }
+      }
+    }
+  }
+}

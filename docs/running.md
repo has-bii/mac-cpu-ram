@@ -4,6 +4,8 @@ On a Mac with Swift 6 (Xcode or Apple Command Line Tools), run `make app` from t
 
 Run `make test` for the scripted monitor tests and `make typecheck` to check the app and tests without running them.
 
+For Zed, install the Swift extension, run `make editor-config` (requires `python3`), and open the repository root. If Zed is already open, run `editor: restart language server` from the command palette. Rerun `make editor-config` after adding, removing, or renaming Swift files.
+
 For a manual check, launch the app and confirm there is one `CPU — · RAM …` item and no Dock icon. CPU should show a percentage after about five seconds and respond to CPU load on subsequent roughly five-second updates (unchanged percentages need not visibly redraw). Sleep the Mac for longer than one interval, then wake it and check that CPU shows a dash until a fresh interval completes, without a burst of catch-up updates.
 
 Check the Usage Popover: left-click the readout and confirm the popover is anchored to it with **CPU** selected. Switch to **RAM** without closing it and compare the overall percentage on each tab with its readout. With **RAM** selected, left-click the readout again to close it, then reopen and confirm **CPU** is selected. Click outside the popover to dismiss it, including once in another app. Right-click the readout with the popover both open and closed and confirm the menu contains only **Quit**.
