@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let quitMenu = NSMenu()
     private var clickMonitors: [Any] = []
     private var appearanceObservation: NSKeyValueObservation?
+    private let samplingInterval: TimeInterval = 1
+    private let samplingTolerance: TimeInterval = 0.1
     private var timer: Timer?
     private var detailsTimer: Timer?
     private let cpuDetails = CPUDetailsView()
@@ -118,7 +120,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         topAppsSampling.start()
         renderTopApps(cpu: nil, ram: nil)
         refreshTopApps()
-        let timer = Timer(timeInterval: 5, target: self, selector: #selector(refreshDetails(_:)), userInfo: nil, repeats: true)
+        let timer = Timer(timeInterval: samplingInterval, target: self, selector: #selector(refreshDetails(_:)), userInfo: nil, repeats: true)
+        timer.tolerance = samplingTolerance
         RunLoop.main.add(timer, forMode: .common)
         detailsTimer = timer
     }
@@ -189,8 +192,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func restartTimer() {
         timer?.invalidate()
-        let timer = Timer(timeInterval: 5, target: self, selector: #selector(refresh(_:)), userInfo: nil, repeats: true)
-        timer.tolerance = 1
+        let timer = Timer(timeInterval: samplingInterval, target: self, selector: #selector(refresh(_:)), userInfo: nil, repeats: true)
+        timer.tolerance = samplingTolerance
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
