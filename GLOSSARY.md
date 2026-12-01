@@ -16,6 +16,9 @@ App, wired, and compressed memory as a whole percentage of installed physical me
 **Usage Popover**:
 The panel anchored to the Usage Readout that presents detailed CPU and RAM usage in separate tabs.
 
+**CPU Breakdown**:
+The division of total CPU time over the latest sampling interval into user, system, and idle time. User and system time together make up **CPU Usage**.
+
 **RAM Breakdown**:
 The division of system-wide RAM Usage into app, wired, and compressed memory.
 
@@ -27,6 +30,9 @@ The share of one logical CPU's time spent busy over the latest sampling interval
 
 **App CPU Usage**:
 The CPU time used by an app and its attributable helpers over the latest sampling interval, expressed relative to one logical CPU. 100% means the equivalent of one fully busy logical CPU and can be exceeded.
+
+**App CPU Share**:
+The share of the Mac's total CPU capacity used by an app and its attributable helpers over the latest sampling interval. It uses the same scale as **CPU Usage**, unlike **App CPU Usage**.
 
 **App RAM Usage**:
 The combined memory footprint of an app and its attributable helpers. It estimates the app's memory cost and is not a slice of system-wide RAM Usage.
