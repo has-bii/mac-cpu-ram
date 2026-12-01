@@ -6,17 +6,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     private let tabs = NSTabView()
     private let tabSelector = UsageTabSelector(frame: .zero)
-    private let cpuValue = NSTextField(labelWithString: "—")
-    private let ramValue = NSTextField(labelWithString: "—")
+
     private let quitMenu = NSMenu()
     private var clickMonitors: [Any] = []
     private var appearanceObservation: NSKeyValueObservation?
     private var timer: Timer?
     private var detailsTimer: Timer?
     private let cpuDetails = CPUDetailsView()
-    private let ramDetails = NSStackView()
-    private let ramApps = NSStackView()
-    private var ramBreakdownValues: [(label: NSTextField, bytes: KeyPath<RAMBreakdown, UInt64>)] = []
+    private let ramDetails = RAMDetailsView()
     private lazy var topAppsSampling = TopAppsSampling(collect: sampleTopApps) { [weak self] rankings in
         self?.renderTopApps(cpu: rankings.cpu, ram: rankings.ram)
     }
@@ -68,45 +65,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             tabs.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             tabs.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
         ])
-        for (index, (name, value)) in [("CPU", cpuValue), ("RAM", ramValue)].enumerated() {
+        let details: [(String, NSView)] = [("CPU", cpuDetails), ("RAM", ramDetails)]
+        for (index, (name, view)) in details.enumerated() {
             tabSelector.setLabel(name, forSegment: index)
             tabSelector.setWidth(60, forSegment: index)
             let tab = NSTabViewItem(identifier: name)
             tab.label = name
-            let caption = NSTextField(labelWithString: "Overall \(name) Usage")
-            caption.textColor = .secondaryLabelColor
-            value.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
-            let content = NSView()
-            if name == "CPU" {
-                caption.font = UsagePopoverStyle.font(12, .medium)
-                caption.textColor = UsagePopoverStyle.secondaryText
-                value.font = UsagePopoverStyle.font(47, .bold)
-                for view in [caption, value, cpuDetails] {
-                    view.translatesAutoresizingMaskIntoConstraints = false
-                    content.addSubview(view)
-                }
-                NSLayoutConstraint.activate([
-                    caption.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-                    caption.topAnchor.constraint(equalTo: content.topAnchor, constant: 13),
-                    value.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-                    value.topAnchor.constraint(equalTo: content.topAnchor, constant: 25),
-                    cpuDetails.topAnchor.constraint(equalTo: content.topAnchor, constant: 96),
-                    cpuDetails.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
-                    cpuDetails.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
-                ])
-            } else {
-                let stack = NSStackView(views: [caption, value])
-                stack.orientation = .vertical
-                stack.alignment = .centerX
-                stack.translatesAutoresizingMaskIntoConstraints = false
-                content.addSubview(stack)
-                NSLayoutConstraint.activate([
-                    stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-                    stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
-                ])
-                configureRAMDetails(in: content, below: stack)
-            }
-            tab.view = content
+            tab.view = view
             tabs.addTabViewItem(tab)
         }
         let controller = NSViewController()
@@ -126,53 +91,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         sender.needsDisplay = true
     }
 
-    private func configureRAMDetails(in content: NSView, below summary: NSView) {
-        ramDetails.orientation = .vertical
-        ramDetails.alignment = .leading
-        ramDetails.spacing = 2
-        ramDetails.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(ramDetails)
-        NSLayoutConstraint.activate([
-            ramDetails.topAnchor.constraint(equalTo: summary.bottomAnchor, constant: 6),
-            ramDetails.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
-            ramDetails.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
-        ])
-        addRAMHeading("RAM Breakdown")
-        let categories: [(String, KeyPath<RAMBreakdown, UInt64>)] = [
-            ("App", \.app), ("Wired", \.wired), ("Compressed", \.compressed),
-        ]
-        ramBreakdownValues = categories.map { (addUsageRow($0.0, "—", to: ramDetails), $0.1) }
-        if let lastRow = ramDetails.arrangedSubviews.last { ramDetails.setCustomSpacing(8, after: lastRow) }
-        addRAMHeading("Top Apps · Memory Footprint")
-        ramApps.orientation = .vertical
-        ramApps.alignment = .leading
-        ramApps.spacing = 2
-        ramDetails.addArrangedSubview(ramApps)
-        ramApps.widthAnchor.constraint(equalTo: ramDetails.widthAnchor).isActive = true
-    }
-
-    private func addRAMHeading(_ title: String) {
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
-        ramDetails.addArrangedSubview(label)
-    }
-
-    @discardableResult
-    private func addUsageRow(_ name: String, _ value: String, to stack: NSStackView) -> NSTextField {
-        let label = NSTextField(labelWithString: name)
-        label.lineBreakMode = .byTruncatingTail
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let amount = NSTextField(labelWithString: value)
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        amount.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        amount.setContentHuggingPriority(.required, for: .horizontal)
-        let row = NSStackView(views: [label, amount])
-        row.distribution = .fill
-        row.alignment = .firstBaseline
-        stack.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        return amount
-    }
 
     private func refreshTopApps() {
         topAppsSampling.refresh {
@@ -186,25 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func renderTopApps(cpu: [AppCPUUsage]?, ram: [AppFootprint]?) {
         cpuDetails.renderApps(cpu)
-        renderAppRows(ram?.map { ($0.name, Self.formatBytes($0.bytes)) },
-                      in: ramApps, emptyMessage: "No app footprints available")
-    }
-
-    private func renderAppRows(_ rows: [(name: String, value: String)]?, in stack: NSStackView,
-                               emptyMessage: String) {
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        if let rows, !rows.isEmpty {
-            for row in rows {
-                addUsageRow(row.name, row.value, to: stack)
-            }
-        } else {
-            let label = NSTextField(labelWithString: rows == nil ? "Sampling…" : emptyMessage)
-            stack.addArrangedSubview(label)
-        }
-    }
-
-    private static func formatBytes(_ bytes: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
+        ramDetails.renderApps(ram)
     }
 
     private func stopDetailsSampling() {
@@ -278,13 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func updatePopoverValues() {
-        cpuValue.stringValue = monitor.cpuText
-        cpuValue.textColor = monitor.cpuBreakdown == nil ? UsagePopoverStyle.secondaryText : UsagePopoverStyle.text
-        cpuDetails.renderBreakdown(monitor.cpuBreakdown)
-        ramValue.stringValue = monitor.ramText
-        for (label, bytes) in ramBreakdownValues {
-            label.stringValue = monitor.ramBreakdown.map { Self.formatBytes($0[keyPath: bytes]) } ?? "—"
-        }
+        cpuDetails.renderUsage(monitor.cpuBreakdown, text: monitor.cpuText)
+        ramDetails.renderUsage(monitor.ramBreakdown, text: monitor.ramText)
     }
 
     private func refreshUsage() {

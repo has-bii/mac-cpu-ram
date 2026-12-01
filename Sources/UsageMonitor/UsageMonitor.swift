@@ -22,6 +22,7 @@ struct CPUBreakdown {
     private var total: UInt64 { user + system + idle }
     var userFraction: Double { Double(user) / Double(total) }
     var systemFraction: Double { Double(system) / Double(total) }
+    var busyFraction: Double { Double(user + system) / Double(total) }
     var busyPercentage: Int { Int(((user + system) * 100 + total / 2) / total) }
 
     var wholePercentages: (user: Int, system: Int, idle: Int) {
@@ -40,9 +41,11 @@ struct RAMBreakdown {
     let compressed: UInt64
     let installed: UInt64
 
+    var usedBytes: UInt64 { app + wired + compressed }
+
     var percentage: Double? {
         guard installed > 0 else { return nil }
-        return min(100 * Double(app + wired + compressed) / Double(installed), 100)
+        return min(100 * Double(usedBytes) / Double(installed), 100)
     }
 }
 

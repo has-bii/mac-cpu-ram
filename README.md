@@ -37,8 +37,8 @@ Left-click the menu bar readout to open the popover, then select the **CPU** or 
 
 ## What the readings mean
 
-- **CPU:** See overall usage, usage per logical CPU, and the apps using the most CPU. System-wide 100% means all logical CPUs are fully busy. An individual app can exceed 100% because its usage is measured against one logical CPU.
-- **RAM:** See overall usage, a breakdown into app, wired, and compressed memory, and the apps using the most memory. The RAM percentage excludes reclaimable file caches and swap. It measures how much RAM is in use, not Memory Pressure.
+- **CPU:** See overall usage across all logical CPUs, the user/system/idle breakdown, and the apps using the most CPU. Overall usage and app shares both use the whole Mac’s CPU capacity: 100% means all logical CPUs are fully busy.
+- **RAM:** See how much of the installed RAM is in use, a breakdown of used RAM into app, wired, and compressed memory, and the apps with the largest memory footprints. The RAM percentage excludes reclaimable file caches and swap. It measures how much RAM is in use, not Memory Pressure.
 
 See the [glossary](GLOSSARY.md) for the full definitions.
 

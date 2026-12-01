@@ -11,6 +11,8 @@ enum UsagePopoverStyle {
     static let tabTrack = color(0xe8e8ed, 0x343439)
     static let selectedTab = color(0xffffff, 0x55555e)
     static let tabBorder = color(0xd3d4da, 0x6a6b75)
+    static let usageFill = color(0x0a72e2, 0x64acff)
+    static let cpuTrack = color(0xd8dae2, 0x54545d)
 
     static func color(_ light: UInt32, _ dark: UInt32) -> NSColor {
         NSColor(name: nil) { appearance in
@@ -24,6 +26,14 @@ enum UsagePopoverStyle {
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         let name = weight == .bold ? "HelveticaNeue-Bold" : weight == .medium ? "HelveticaNeue-Medium" : "HelveticaNeue"
         return NSFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: weight)
+    }
+
+    @MainActor
+    static func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = Self.text) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = font(size, weight)
+        label.textColor = color
+        return label
     }
 
     @MainActor

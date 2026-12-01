@@ -43,15 +43,24 @@ struct UsageMonitorTests {
     }
 
     static func testRAMDetails() {
-        var monitor = UsageMonitor(sampleCPU: { nil }, sampleRAM: {
-            RAMBreakdown(app: 400, wired: 200, compressed: 100, installed: 1_000)
-        }) { _ in }
+        var samples: [RAMBreakdown?] = [
+            .init(app: 400, wired: 200, compressed: 102, installed: 1_000),
+            .init(app: 0, wired: 0, compressed: 0, installed: 1_000),
+            nil,
+        ]
+        var monitor = UsageMonitor(sampleCPU: { nil }, sampleRAM: { samples.removeFirst() }) { _ in }
         monitor.refresh()
         precondition(monitor.ramText == "70%")
-
-        precondition(monitor.ramBreakdown?.app == 400 && monitor.ramBreakdown?.wired == 200 && monitor.ramBreakdown?.compressed == 100)
+        precondition(monitor.ramBreakdown?.percentage == 70.2, "The RAM gauge uses unrounded usage")
+        precondition(monitor.ramBreakdown?.usedBytes == 702, "Used RAM includes app, wired, and compressed memory")
+        precondition(monitor.ramBreakdown?.app == 400 && monitor.ramBreakdown?.wired == 200 && monitor.ramBreakdown?.compressed == 102)
         TopAppsRankingTests.testAppRAMUsage()
         precondition(monitor.ramText == "70%", "Process attribution must not affect system totals")
+
+        monitor.refresh()
+        precondition(monitor.ramText == "0%" && monitor.ramBreakdown?.usedBytes == 0, "Zero usage is a valid sample")
+        monitor.refresh()
+        precondition(monitor.ramText == "—" && monitor.ramBreakdown == nil, "An unavailable sample is distinct from zero usage")
     }
 
     static func testCPUBreakdown() {
@@ -66,6 +75,7 @@ struct UsageMonitorTests {
         precondition(monitor.cpuBreakdown == nil, "A single sample cannot produce a breakdown")
         monitor.refresh()
         precondition(monitor.cpuText == "16%")
+        precondition(monitor.cpuBreakdown?.busyFraction == 0.158, "The CPU gauge uses unrounded busy time")
         precondition(monitor.cpuBreakdown.map { $0.wholePercentages == (11, 5, 84) } == true)
         precondition(monitor.cpuBreakdown?.userFraction == 0.104 && monitor.cpuBreakdown?.systemFraction == 0.054)
         monitor.refresh()
