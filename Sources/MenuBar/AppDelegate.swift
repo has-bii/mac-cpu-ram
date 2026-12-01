@@ -120,10 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         topAppsSampling.start()
         renderTopApps(cpu: nil, ram: nil)
         refreshTopApps()
-        let timer = Timer(timeInterval: samplingInterval, target: self, selector: #selector(refreshDetails(_:)), userInfo: nil, repeats: true)
-        timer.tolerance = samplingTolerance
-        RunLoop.main.add(timer, forMode: .common)
-        detailsTimer = timer
+        detailsTimer = makeSamplingTimer(selector: #selector(refreshDetails(_:)))
     }
 
     @objc private func refreshDetails(_ timer: Timer) {
@@ -192,10 +189,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func restartTimer() {
         timer?.invalidate()
-        let timer = Timer(timeInterval: samplingInterval, target: self, selector: #selector(refresh(_:)), userInfo: nil, repeats: true)
+        timer = makeSamplingTimer(selector: #selector(refresh(_:)))
+    }
+
+    private func makeSamplingTimer(selector: Selector) -> Timer {
+        let timer = Timer(timeInterval: samplingInterval, target: self, selector: selector, userInfo: nil, repeats: true)
         timer.tolerance = samplingTolerance
         RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        return timer
     }
 
     func applicationWillTerminate(_ notification: Notification) {
