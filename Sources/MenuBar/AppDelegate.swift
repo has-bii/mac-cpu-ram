@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
@@ -7,7 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let tabs = NSTabView()
     private let tabSelector = UsageTabSelector(frame: .zero)
 
-    private let quitMenu = NSMenu()
+    private let readoutMenu = NSMenu()
+    private var launchAtLoginItem: NSMenuItem?
     private var clickMonitors: [Any] = []
     private var appearanceObservation: NSKeyValueObservation?
     private let samplingInterval: TimeInterval = 1
@@ -24,7 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let quit = quitMenu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        if #available(macOS 13, *) {
+            let toggle = readoutMenu.addItem(withTitle: "Launch at Login", action: #selector(toggleLaunchAtLogin(_:)), keyEquivalent: "")
+            toggle.target = self
+            launchAtLoginItem = toggle
+        }
+        let quit = readoutMenu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         if let button = item.button {
             button.target = self
@@ -131,7 +138,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func readoutClicked(_ button: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp {
             popover.close()
-            quitMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
+            if #available(macOS 13, *) {
+                launchAtLoginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            }
+            readoutMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
         } else if popover.isShown {
             popover.close()
         } else {
@@ -142,6 +152,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if popover.isShown {
                 watchOutsideClicks(relativeTo: button)
             }
+        }
+    }
+
+    @available(macOS 13, *)
+    @objc private func toggleLaunchAtLogin(_ sender: NSMenuItem) {
+        let service = SMAppService.mainApp
+        let status = service.status
+        let enabling = status != .enabled
+        var failure: String?
+        do {
+            if !enabling {
+                try service.unregister()
+            } else if status != .requiresApproval {
+                try service.register()
+            }
+        } catch {
+            failure = error.localizedDescription
+        }
+
+        let updatedStatus = service.status
+        sender.state = updatedStatus == .enabled ? .on : .off
+        let needsApproval = enabling && updatedStatus == .requiresApproval
+        guard needsApproval || failure != nil || (updatedStatus == .enabled) != enabling else { return }
+
+        let alert = NSAlert()
+        alert.messageText = needsApproval ? "Launch at Login Needs Approval" : "Could Not Change Launch at Login"
+        alert.informativeText = needsApproval
+            ? "Allow Usage Monitor in System Settings to launch it when you sign in."
+            : failure ?? "macOS did not apply the requested change."
+        if needsApproval {
+            alert.addButton(withTitle: "Open System Settings")
+            alert.addButton(withTitle: "Not Now")
+        } else {
+            alert.addButton(withTitle: "OK")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn && needsApproval {
+            SMAppService.openSystemSettingsLoginItems()
         }
     }
 

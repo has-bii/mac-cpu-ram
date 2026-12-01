@@ -19,6 +19,10 @@ App, wired, and compressed memory as a whole percentage of **RAM Capacity**. Rec
 **Usage Popover**:
 The panel anchored to the Usage Readout that presents detailed CPU and RAM usage in separate tabs.
 
+**Launch at Login**:
+The opt-in setting that starts Usage Monitor in the menu bar when the current user signs in to macOS, without opening the **Usage Popover**.
+_Avoid_: Launch at startup
+
 **CPU Breakdown**:
 The division of total CPU time over the latest sampling interval into user, system, and idle time. User time includes lower-priority user work; user and system time together make up **CPU Usage**.
 
