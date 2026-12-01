@@ -1,6 +1,7 @@
 @main
 struct RAMMonitorTests {
-    static func main() {
+    @MainActor
+    static func main() async {
         var cpu: [CPUTicks?] = [
             .init(user: 100, system: 100, nice: 100, idle: 100),
             .init(user: 105, system: 110, nice: 118, idle: 467),
@@ -33,6 +34,9 @@ struct RAMMonitorTests {
         testLogicalCPUUsage()
         testRAMDetails()
         testAppCPUUsage()
+        await testDismissalCancelsTopAppsSampling()
+        await testReopeningStartsFreshTopAppsSampling()
+        await testWakingStartsFreshTopAppsSampling()
         print("RAMMonitor tests passed")
     }
 
